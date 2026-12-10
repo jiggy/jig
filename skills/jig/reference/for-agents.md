@@ -51,6 +51,8 @@ For a hand-authored project, also install the Jig skill.
 npx skills add jiggy/jig --skill jig
 ```
 
+Alternatively, use `npx skills add jiggy/skills` to select from the shared catalog, which mirrors the canonical skill bundles. Install directly from their owning repositories when you need their latest source versions.
+
 Run `npx skills update --project` to refresh installed project skills and `skills-lock.json`.
 
 | Skill | Use it for |

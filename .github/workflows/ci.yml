@@ -75,6 +75,10 @@ jobs:
       - run: bun install --ignore-scripts
       - name: Check committed skill references
         run: just check-skills
+      - name: Validate the portable Jig skill
+        uses: jiggy/skills/.github/actions/validate-skill@587f01d5e6aad28c66b0f9fbd9b5cf2bf965b4d8
+        with:
+          name: jig
       - name: Check release intent and generated versions
         run: |
           release_base="$(node scripts/ci/release-base.mjs)"

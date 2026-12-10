@@ -1,0 +1,16 @@
+name: Notify skills catalog
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - skills/jig/**
+      - .github/workflows/notify-skills.yml
+  workflow_dispatch:
+permissions: {}
+jobs:
+  notify:
+    if: github.repository == 'jiggy/jig' && github.ref == 'refs/heads/main'
+    uses: jiggy/skills/.github/workflows/notify.yml@587f01d5e6aad28c66b0f9fbd9b5cf2bf965b4d8
+    secrets:
+      dispatch-token: ${{ secrets.SKILLS_DISPATCH_TOKEN }}
