@@ -550,4 +550,4 @@ The workbench visual workflow builds the exact PR-base renderer in an isolated w
 
 - None.
 
-The shared portable-skill check in quick-checks uses a reviewed commit of `jiggy/skills`; local reference generation and freshness checks remain authoritative here. The optional main-only `notify-skills.yml` calls the catalog notifier without checking out source or granting a repository token. A missing `SKILLS_DISPATCH_TOKEN` leaves hourly central reconciliation available.
+The shared portable-skill check in quick-checks uses a reviewed commit of `jiggy/skills`. Local reference generation and freshness checks remain authoritative here. The optional main-only `notify-skills.yml` calls the catalog notifier without checking out source or granting a repository token. A missing `SKILLS_DISPATCH_TOKEN` leaves hourly central reconciliation available.
