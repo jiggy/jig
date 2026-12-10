@@ -1,81 +1,19 @@
 {
   "schemaVersion": 1,
-  "baseRevision": "f4a4e0f9e54a8a8263aa0b310157ef54f7989c50",
-  "sourceDigest": "6882ab68f3a7c387249895bbe74736e48cf7e838f31cc4fdb196a5f23be662c0",
+  "baseRevision": "d7d0864c679812f3f5b3cad279442b1847a5b265",
+  "sourceDigest": "e52a6cf38da17a2cbe5b3d23a3f2e214670f9b4ee9886a7ea1c793477c61208d",
   "changesets": [
     {
-      "id": "acp-reasoning-effort",
-      "sha256": "20d301321e39db2168ca405d6610f7f53b456a03ec9a114f3b8c7b89c0aee533"
-    },
-    {
-      "id": "compose-retained-run-packets",
-      "sha256": "43974817af884d72c5a0cddfb92eb098932da003532888865de0554a06dc0468"
-    },
-    {
-      "id": "count-shared-prepared-captures",
-      "sha256": "cb9c8e0aff9b49c9b3338a28d3cf0c409fdf57a8bbdd1263b1a0dbd7af02a7cb"
-    },
-    {
-      "id": "dependency-preparation-proxy",
-      "sha256": "6cc1d3519ec1e57a5eff3a5a8d6431380c23bd5e3bc533120c56c6af02e80402"
-    },
-    {
-      "id": "guided-project-initialization",
-      "sha256": "ee43f8722ace070a8c13406f5ec9b67ae152ef03be86b213103dda0c2efacfc7"
-    },
-    {
-      "id": "install-flow-skill-separately",
-      "sha256": "ed3d42e882fe9e5e0a82d6d466db63be6da8b074c0e98a0be21ff55cb2710eaf"
-    },
-    {
-      "id": "recover-retained-run-packet",
-      "sha256": "2e81dcff8b66b92079f4e8fee8dd3446a7cfb4ac8973d1058fd408a27486eb8d"
-    },
-    {
-      "id": "report-confirmed-payload-kill",
-      "sha256": "5b4fb1051c49014df172b8583e3762a69f6029a200cbaca9d9efab7dab297234"
-    },
-    {
-      "id": "report-unresolved-run-cleanup",
-      "sha256": "c583e4a5ae2fe6ff8e7e792dcc20a7421421a488ab9bce4529664cb50022ae95"
-    },
-    {
-      "id": "review-acp-projection-conflicts",
-      "sha256": "886fefba6fb5c38a6ca7497551df67e194c046f05ede03f23c24ba34f0854c1a"
-    },
-    {
-      "id": "reviewed-http-proxy",
-      "sha256": "401bc1106866c5103157f22a1940936a59a180de3d2bdc1d8fda49cd61399e87"
-    },
-    {
-      "id": "reviewed-offline-tools",
-      "sha256": "d5697f3869229a850e89be9c96f34ce7aa5242473db462387960a493eb772cb1"
+      "id": "refresh-bundled-flow-skill",
+      "sha256": "80ec6569d9ef6bffdb891caf7397f0e64e80b936935723800f67db21aa8db48b"
     }
   ],
   "releases": [
     {
-      "name": "@jigging/display-model",
-      "type": "minor",
-      "oldVersion": "0.1.0-alpha.11",
-      "newVersion": "0.1.0-alpha.12"
-    },
-    {
-      "name": "@jigging/display-tui",
-      "type": "patch",
-      "oldVersion": "0.1.0-alpha.11",
-      "newVersion": "0.1.0-alpha.12"
-    },
-    {
-      "name": "@jigging/display-web",
-      "type": "patch",
-      "oldVersion": "0.1.0-alpha.12",
-      "newVersion": "0.1.0-alpha.13"
-    },
-    {
       "name": "@jigging/jig",
-      "type": "minor",
-      "oldVersion": "0.1.0-alpha.58",
-      "newVersion": "0.1.0-alpha.59"
+      "type": "patch",
+      "oldVersion": "0.1.0-alpha.59",
+      "newVersion": "0.1.0-alpha.60"
     }
   ]
 }
