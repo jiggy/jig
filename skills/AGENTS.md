@@ -15,3 +15,5 @@ Keep literal membership and source review guidance with the generated design gui
 
 Keep authored behavioral context distinct from computed configuration and actual execution evidence.
 Link type assistance for Flow contexts and project Bindings to the generated contract authoring guide.
+
+This repository owns the complete public Jig skill, including its authored instructions. `jiggy/skills` is a generated mirror, not an editing location. Direct installation and local generation remain independent of the catalog.
