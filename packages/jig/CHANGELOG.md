@@ -1,5 +1,11 @@
 # @jigging/jig
 
+## 0.1.0-alpha.60
+
+### Patch Changes
+
+- d7d0864: Refresh the bundled FLOW authoring skill and its source provenance to the current canonical upstream snapshot, retaining direct skill installation and local reference generation.
+
 ## 0.1.0-alpha.59
 
 ### Minor Changes
