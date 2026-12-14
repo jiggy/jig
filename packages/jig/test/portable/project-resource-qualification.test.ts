@@ -45,6 +45,8 @@ import type { InvocationSlots } from '../../src/project/invocation-slots.js'
 import { restorePrivateActivationRequest } from '../../src/project/package-resolution.js'
 import type { PrivateRetainedPackageProject } from '../../src/project/retained-project.js'
 import { installedBunLocation } from '.././fixtures/installed-bun-location.js'
+import { nativeElf } from '.././fixtures/native-elf.js'
+import { nativeMachO } from '.././fixtures/native-macho.js'
 
 const roots: string[] = []
 afterEach(async () => {
@@ -197,7 +199,11 @@ test('independent selected slots and dependent edges are retained together', asy
 test('verified native installation metadata can be shared until a selected path changes', async () => {
   const { root, project, support } = await fixture()
   const alias = join(root, 'selected')
-  await symlink(await realpath('/bin/sh'), alias)
+  const executable = join(root, 'client')
+  await writeFile(executable, process.platform === 'darwin' ? nativeMachO() : nativeElf(), {
+    mode: 0o700,
+  })
+  await symlink(executable, alias)
   const inspect = privateNativeAgentRuntimeInspector()
   const first = await inspect(alias, project)
   expect(await inspect(alias, project)).toBe(first)

@@ -307,7 +307,7 @@ try {
     unapprovedResolution.stderr,
     /Permission covers all packages in this review\. It grants no execution approval or Run network access\./,
   )
-  assert.match(unapprovedResolution.stderr, /private-network services/)
+  assert.match(unapprovedResolution.stderr, /public, private-network, or loopback services/)
   assert.match(unapprovedResolution.stderr, /Preparing dependencies for "flows\/locked-dependency"/)
   assert.match(unapprovedResolution.stderr, /JIG_APPROVAL_REQUIRED/)
   await assert.rejects(stat(join(resolvingProject, 'jig.lock')), { code: 'ENOENT' })
@@ -353,6 +353,7 @@ try {
   )
   const sourceEdit = await run([jig, 'review', resolvingProject, '--yes'], consumer, [0], 120_000)
   assert.equal(sourceEdit.stderr, '')
+  assert.doesNotMatch(sourceEdit.stdout, /Warning: Dependency network access allowed/)
   const sourceRun = await run(
     [jig, 'run', 'flow:flows/locked-dependency', '--input', JSON.stringify('ada')],
     resolvingProject,
