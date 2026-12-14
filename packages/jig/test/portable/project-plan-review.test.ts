@@ -36,6 +36,26 @@ function reviewPlan(
 describe('private project Plan review', () => {
   test('shows added, changed and removed project entrypoints in review', () => {
     const base = reviewPlan('admission', `sha256:${'b'.repeat(64)}`)
+    const digest = base.proposed.lockDigest
+    const lock = {
+      ...base.proposed.lock,
+      packages: { 'flows/run': { digest, directRun: true, uses: {} } },
+    }
+    const targets = [
+      {
+        request: {
+          target: { kind: 'flow', path: 'flows/run' },
+          mode: 'run',
+          packagePath: 'flows/run',
+          package: { digest },
+          entrypoint: { path: 'FLOW.ts', suffix: 'ts' },
+          settings: {},
+          slots: {},
+          attachments: {},
+        },
+        disposition: { state: 'ready' },
+      },
+    ]
     for (const [before, after] of [
       [undefined, 'flow:flows/run'],
       ['flow:flows/run', 'flow:flows/run --timeout 8m'],
@@ -43,21 +63,25 @@ describe('private project Plan review', () => {
     ]) {
       const result = renderPrivateProjectPlanReview({
         baseCandidate: {
-          lock: { ...base.proposed.lock, ...(before === undefined ? {} : { entrypoint: before }) },
-          candidate: { targets: base.proposed.targets },
+          lock: { ...lock, ...(before === undefined ? {} : { entrypoint: before }) },
+          candidate: { targets },
         },
         plan: {
           ...base,
           proposed: {
             ...base.proposed,
-            lock: { ...base.proposed.lock, ...(after === undefined ? {} : { entrypoint: after }) },
+            lock: { ...lock, ...(after === undefined ? {} : { entrypoint: after }) },
+            targets,
           },
         },
       } as unknown as PrivateActivationReviewPlan)
       expect(result.text).toContain('Project entrypoint (jig run)')
       expect(result.text).toContain('File arguments select current job data when invoked')
       if (before) expect(result.text).toContain(before)
-      if (after) expect(result.text).toContain(after)
+      if (after) {
+        expect(result.text).toContain(after)
+        expect(result.text).toContain('Default target "flow:flows/run" - ready')
+      } else expect(result.text).not.toContain('Default target ')
     }
   })
   test('names the exact missing-feature edge and retains provider claims in details', () => {

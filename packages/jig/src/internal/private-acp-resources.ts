@@ -10,6 +10,7 @@ import {
 import {
   acpSetupCode,
   isExpectedAcpRefusal,
+  markExpectedAcpRefusal,
   PrivateAcpSetupError,
 } from './acp-setup-diagnostics.js'
 import { openPrivateClaudeAgentProvider } from './claude-agent-provider.js'
@@ -26,6 +27,10 @@ import {
 } from './installed-bun-support.js'
 import { privateLinuxProtectedDestination } from './linux-rootless-backend.js'
 import { PrivateNativeAgentExecutableUnavailableError } from './native-agent-executable.js'
+import {
+  type PrivateNativeAgentRuntimeInspector,
+  privateNativeAgentRuntimeInspector,
+} from './native-agent-runtime.js'
 
 /** Private operator authority, not a provider registry or a Flow-visible resource. */
 export interface PrivateAcpResources {
@@ -41,6 +46,7 @@ export type PrivateAcpClientOpener = (
   model?: string,
   authProfile?: string,
   reasoningEffort?: string,
+  inspectRuntime?: PrivateNativeAgentRuntimeInspector,
 ) => Promise<PrivateAcpAgentProvider>
 
 export class PrivateAcpResourceUnavailableError extends Error {
@@ -84,6 +90,7 @@ interface ResourceOwner {
   readonly projectDirectory: string
   readonly clients: Map<string, Promise<PrivateAcpAgentProvider>>
   readonly openClient: PrivateAcpClientOpener
+  readonly inspectRuntime: PrivateNativeAgentRuntimeInspector
 }
 const owners = new WeakMap<PrivateAcpResources, ResourceOwner>()
 /** Select a single operator-owned native authentication source; no credential bytes enter a grant. */
@@ -93,7 +100,7 @@ export function privateAcpProfileEnvironment(
   profile: string,
 ): Readonly<Record<string, string | undefined>> {
   if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(profile) || profile.length > 64)
-    throw new PrivateAcpSetupError('login')
+    throw markExpectedAcpRefusal(new PrivateAcpSetupError('login'))
   const prefix = `JIG_ACP_PROFILE_${profile.toUpperCase().replaceAll('-', '_')}__`
   const shared = [
     'CODEX_HOME',
@@ -123,7 +130,7 @@ export function privateAcpProfileEnvironment(
     if (!key.startsWith(prefix)) continue
     const field = key.slice(prefix.length)
     if (!permitted[client].includes(field) || typeof value !== 'string' || value.length === 0)
-      throw new PrivateAcpSetupError('login')
+      throw markExpectedAcpRefusal(new PrivateAcpSetupError('login'))
     selected[field] = value
   }
   const valid =
@@ -139,7 +146,7 @@ export function privateAcpProfileEnvironment(
           (selected.CLAUDE_CODE_OAUTH_TOKEN === undefined ||
             selected.ANTHROPIC_BASE_URL === undefined)
         : false
-  if (!valid) throw new PrivateAcpSetupError('login')
+  if (!valid) throw markExpectedAcpRefusal(new PrivateAcpSetupError('login'))
   const isolated: Record<string, string | undefined> = { ...environment }
   for (const key of shared) delete isolated[key]
   // No profile selectors are passed through to a native client's launch recipe.
@@ -170,8 +177,24 @@ export function openPrivateAcpResources(
     projectDirectory,
     clients: new Map(),
     openClient,
+    inspectRuntime: privateNativeAgentRuntimeInspector(),
   })
   return owner
+}
+
+/** Scope provider and installation observations to one planning or launch operation. */
+export function freshPrivateAcpResources(
+  owner: PrivateAcpResources | undefined,
+): PrivateAcpResources | undefined {
+  if (owner === undefined) return undefined
+  const state = owners.get(owner)
+  if (state === undefined) throw new TypeError('invalid private ACP resource owner')
+  return openPrivateAcpResources(
+    state.support,
+    state.environment,
+    state.projectDirectory,
+    state.openClient,
+  )
 }
 
 /** Resolve only this target's admitted clients, without falling back to a global selection. */
@@ -179,6 +202,7 @@ export async function selectPrivateAcpResources(
   owner: PrivateAcpResources | undefined,
   slots: InvocationSlots,
   installedSupport: PrivateInstalledBunSupport,
+  onRefusal?: (error: PrivateAcpResourceUnavailableError) => void,
 ): Promise<Readonly<Record<string, PrivateAcpAgentProvider>>> {
   const selected: Record<string, PrivateAcpAgentProvider> = Object.create(null)
   for (const [name, route] of Object.entries(slots).sort(([a], [b]) =>
@@ -216,6 +240,7 @@ export async function selectPrivateAcpResources(
           model,
           authProfile,
           reasoningEffort,
+          state.inspectRuntime,
         )
         state.clients.set(key, pending)
       }
@@ -232,7 +257,10 @@ export async function selectPrivateAcpResources(
       privateAcpExecutionProjections(installedSupport.runtimeMounts, runtime)
     } catch (error) {
       // Native errors may include private paths or host configuration. Publish only the selection.
-      throw new PrivateAcpResourceUnavailableError(name, client, error)
+      const refusal = new PrivateAcpResourceUnavailableError(name, client, error)
+      if (!refusal.expected || onRefusal === undefined) throw refusal
+      onRefusal(refusal)
+      continue
     }
     if (provider.client !== CLIENT_IDENTITIES[client])
       throw new TypeError('the selected ACP client does not match')
@@ -249,6 +277,7 @@ async function openQualifiedClient(
   model?: string,
   authProfile?: string,
   reasoningEffort?: string,
+  inspectRuntime?: PrivateNativeAgentRuntimeInspector,
 ): Promise<PrivateAcpAgentProvider> {
   const open = client === 'codex' ? openPrivateCodexAgentProvider : openPrivateClaudeAgentProvider
   return await open(
@@ -258,5 +287,6 @@ async function openQualifiedClient(
     model,
     authProfile,
     reasoningEffort,
+    inspectRuntime,
   )
 }

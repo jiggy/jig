@@ -327,7 +327,12 @@ test('interactive review asks for an unpinned Agent only when no explicit operan
   try {
     for (const options of [
       { args: ['review'], interactive: true, choice: 'claude', expected: 'claude' },
-      { args: ['review', '--agent', 'claude'], interactive: true, choice: 'claude', expected: undefined },
+      {
+        args: ['review', '--agent', 'claude'],
+        interactive: true,
+        choice: 'claude',
+        expected: undefined,
+      },
       { args: ['review', '--yes'], interactive: true, choice: 'claude', expected: undefined },
     ] as const) {
       const prompts: string[] = []
@@ -341,8 +346,12 @@ test('interactive review asks for an unpinned Agent only when no explicit operan
           }
           return { state: 'unchanged' }
         },
-        async apply() { throw new Error('unchanged review must not apply') },
-        get rootAdministration(): never { throw new Error('review must not run') },
+        async apply() {
+          throw new Error('unchanged review must not apply')
+        },
+        get rootAdministration(): never {
+          throw new Error('review must not run')
+        },
         async close() {},
       }
       const exit = await main(options.args, {
@@ -490,6 +499,8 @@ test('an unrelated aggregate cannot impersonate the command and close failure ma
 
 const blockedAgent: PrivateAgentReadinessReport = {
   selectedAcpUnavailable: true,
+  readyTargets: 1,
+  unavailableTargets: 2,
   primaryIssue: {
     source: 'inline',
     location: { path: 'bindings/model.ts', line: 5, column: 33, kind: 'client-literal' },
@@ -521,17 +532,19 @@ for (const closeFails of [false, true]) {
       closeFails ? failure(new Error(closeSecret)) : success,
       blockedAgent,
     )
-    expect(result.exit).toBe(2)
-    expect(result.output).toEqual([])
+    expect(result.exit).toBe(closeFails ? 2 : 0)
     expect(result.errors).toHaveLength(1)
     if (closeFails) {
-      expect(result.text).toContain('Operation failure: UNAVAILABLE')
+      expect(result.output).toEqual([])
+      expect(result.text).toContain('Operation: completed')
       expect(result.text).toContain('Close failure: UNCLASSIFIED')
       expect(result.text).toContain('Cleanup could not be confirmed')
       expect(result.text).toContain(recovery)
       expect(result.text).not.toContain('$ jig review')
       expect(result.text).not.toContain('Claude Code executable not found')
     } else {
+      expect(result.output.join('')).toContain('Approved targets: 1 ready, 2 unavailable.')
+      expect(result.text).toContain('CLAUDE_PATH')
       expect(result.text).toContain('Claude Code executable not found')
       expect(result.text).not.toContain('$ jig review --agent codex')
       expect(result.text).toContain('$ jig review')
@@ -553,7 +566,9 @@ const failedTerminals: Extract<RootRunTerminal, { status: 'failed' }>[] = [
     message: 'The selected target is unavailable.',
     details: {
       code: 'RUN_TARGET_UNAVAILABLE',
-      availability: { cause: { diagnostic: 'PROJECT_ACP_CLAUDE_EXECUTABLE' } },
+      availability: {
+        causes: [{ kind: 'acp', slot: 'agent', diagnostic: 'PROJECT_ACP_CLAUDE_EXECUTABLE' }],
+      },
     },
     diagnostics: { stderr: '', stderrBytes: 0, stderrTruncated: false },
   },

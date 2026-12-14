@@ -52,10 +52,10 @@ Changing it requires renewed approval.
 See [Finite ACP](finite-acp.md#one-invocation-two-direct-channels) for
 confirmation and dispatch requirements.
 
-Interactive review asks for the chosen client. Noninteractive review requires
-`--agent codex|claude`. A selected client is recorded in the admitted lock
-and is not switched at Run time. Explicit pins are advanced declarations and
-are not overridden by a review default. An unbound optional recovery slot
+Interactive review can ask for an unpinned client.
+Noninteractive review uses `--agent` or the operator's `JIG_AGENT_PREFERENCE`.
+The admitted lock records concrete clients. Explicit pins take precedence.
+An unbound optional recovery slot
 never creates a client-selection request.
 
 A native ACP grant may also select `authProfile: 'personal-codex'`. This is a
@@ -140,10 +140,12 @@ retention requirements, optional unbound backup slots, HTTP grants and source
 declarations are unaffected. The effective choice is retained in the lock
 and the approved generation.
 
-A subsequent review requires a new choice, although an interactive prompt may
-suggest the previously approved client. A noninteractive review without a
-choice fails if any selected ACP resource is unpinned. Supplying `--agent` with only pinned recipients is a harmless no-op when
-all of those pins match the selected client. A mismatch remains inapplicable.
+Set `JIG_AGENT_PREFERENCE` in the operator environment to reuse a choice on later reviews.
+Unset it to clear the preference. A new `--agent` overrides it for one review.
+A noninteractive review with an unpinned resource needs one of these settings.
+
+With only pinned recipients, `--agent` is a no-op if every pin matches.
+A mismatched operand fails review.
 [Project policy](project-policy.md#review-client-selection) defines the exact
 construction and retained identity. Review never silently substitutes Agents.
 
@@ -177,16 +179,17 @@ their parent's, and resource slots do not turn a leaf into a nested Flow graph.
 
 An admitted generation continues to use its captured policy until replaced by
 another admission. Source edits are not live revocation. Cancel existing work
-to settle its owned effects; already accepted remote effects cannot be undone.
+to settle its owned effects. Already accepted remote effects are irreversible.
+
 The operator environment supplies secret bytes when the host command starts.
 Secrets never enter Binding values, lock files, admission records, Flow input
-or public review. Missing selected credentials prevent use of that resource;
-rotating secret bytes alone does not change public policy identity. ACP
-prerequisite qualification retains SDK per-target readiness, but any observed
-typed selected ACP prerequisite refusal stops CLI review before apply or
-unchanged success. Earlier admission remains intact. Arbitrary, integrity and
-cleanup failures retain their existing fatal semantics; bounded presentation
-cannot erase an authoritative refusal.
+or public review. Missing selected credentials prevent use of that resource.
+Rotating secret bytes alone does not change public policy identity.
+
+A known ACP prerequisite refusal leaves its target and affected dependents unavailable.
+CLI review and the SDK retain independent ready targets in the same generation.
+Arbitrary failures, integrity faults, and uncertain cleanup still fail planning.
+Bounded presentation cannot erase a retained refusal.
 
 FLOW's interface remains `run.call`: grant storage, approval and enforcement
 are Jig responsibilities. This profile does not add arbitrary process grants,

@@ -7,7 +7,7 @@ import {
   type PrivateAcpReadOnlyMount,
   verifyPrivateAcpAgentFileDigests,
 } from './acp-agent-provider.js'
-import { PrivateAcpSetupError } from './acp-setup-diagnostics.js'
+import { markExpectedAcpRefusal, PrivateAcpSetupError } from './acp-setup-diagnostics.js'
 import { privateInstallationFileDigest } from './installation-verification.js'
 import { inspectPrivateMacosAgentRuntime } from './macos-agent-runtime.js'
 import { privateNativeAgentSupportResolver } from './native-agent-executable.js'
@@ -20,23 +20,53 @@ interface Elf {
   readonly wrapper?: { readonly executable: string; readonly path: string }
 }
 
+export interface PrivateNativeAgentRuntimeInspection {
+  readonly pathPrefix: string
+  readonly mounts: readonly PrivateAcpReadOnlyMount[]
+  readonly verifyProvider: (provider: PrivateAcpAgentProvider) => void
+  readonly revalidateResolution: () => Promise<void>
+}
+
+export type PrivateNativeAgentRuntimeInspector = typeof inspectPrivateNativeAgentRuntime
+
+/** Share static installation evidence within one operation. Each provider still verifies its bytes. */
+export function privateNativeAgentRuntimeInspector(): PrivateNativeAgentRuntimeInspector {
+  const inspected = new Map<string, Promise<PrivateNativeAgentRuntimeInspection>>()
+  return async (executable, project) => {
+    const key = JSON.stringify([executable, project])
+    const previous = inspected.get(key)
+    if (previous !== undefined) {
+      const evidence = await previous
+      await evidence.revalidateResolution()
+      return evidence
+    }
+    const pending = inspectPrivateNativeAgentRuntime(executable, project)
+    inspected.set(key, pending)
+    try {
+      return await pending
+    } catch (error) {
+      // Only verified evidence can suppress another installation inspection.
+      inspected.delete(key)
+      throw error
+    }
+  }
+}
+
 /** Read installation metadata as data. Never run ldd, a shell, or the selected client.
  * Inspection is provisional until verifyProvider checks it under operator policy.
  */
 export async function inspectPrivateNativeAgentRuntime(
   executable: string,
   projectDirectory: string = process.cwd(),
-): Promise<{
-  readonly pathPrefix: string
-  readonly mounts: readonly PrivateAcpReadOnlyMount[]
-  readonly verifyProvider: (provider: PrivateAcpAgentProvider) => void
-}> {
+): Promise<PrivateNativeAgentRuntimeInspection> {
   if (process.platform === 'darwin')
     return inspectPrivateMacosAgentRuntime(executable, projectDirectory)
   const outsideProject = await privateNativeAgentSupportResolver(projectDirectory)
   const mounts = new Map<string, PrivateAcpReadOnlyMount>()
   const inspected = new Set<string>()
   const digests = new Map<string, string>()
+  const resolved = new Map<string, { source: string; mode: number }>()
+  const candidates = new Map<string, boolean>()
   let pathPrefix = ''
   async function visit(
     destination: string,
@@ -57,6 +87,13 @@ export async function inspectPrivateNativeAgentRuntime(
     ) {
       throw new Error('native Agent runtime file is invalid')
     }
+    const previous = resolved.get(destination)
+    if (
+      previous !== undefined &&
+      (source !== previous.source || information.mode !== previous.mode)
+    )
+      throw new Error('native Agent runtime resolution changed')
+    resolved.set(destination, { source, mode: information.mode })
     mounts.set(destination, Object.freeze({ source, destination, role: 'support' }))
     if (inspected.has(source)) return
     inspected.add(source)
@@ -100,16 +137,18 @@ export async function inspectPrivateNativeAgentRuntime(
       let found: string | undefined
       for (const directory of directories) {
         const candidate = join(directory, name)
-        try {
-          await lstat(candidate)
+        const present = await libraryPresent(candidate)
+        const previous = candidates.get(candidate)
+        if (previous !== undefined && previous !== present)
+          throw new Error('native Agent library resolution changed')
+        candidates.set(candidate, present)
+        if (present) {
           found = candidate
           break
-        } catch (error) {
-          if (!['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? ''))
-            throw error
         }
       }
-      if (found === undefined) throw new Error('native Agent shared library is unavailable')
+      if (found === undefined)
+        throw markExpectedAcpRefusal(new PrivateAcpSetupError('installation'))
       loaded.set(name, found)
       dependencies.push(found)
     }
@@ -130,7 +169,31 @@ export async function inspectPrivateNativeAgentRuntime(
     // inspection interval; another full-file pass inside visit would duplicate it.
     verifyProvider: (provider: PrivateAcpAgentProvider) =>
       verifyPrivateAcpAgentFileDigests(provider, digests),
+    async revalidateResolution() {
+      const resolveSupport = await privateNativeAgentSupportResolver(projectDirectory)
+      for (const [destination, { source, mode }] of resolved) {
+        const current =
+          destination === executable
+            ? await realpath(destination)
+            : await resolveSupport(destination)
+        if (current !== source || (await lstat(source)).mode !== mode)
+          throw new Error('native Agent runtime resolution changed')
+      }
+      for (const [candidate, present] of candidates)
+        if ((await libraryPresent(candidate)) !== present)
+          throw new Error('native Agent library resolution changed')
+    },
   })
+}
+
+async function libraryPresent(path: string): Promise<boolean> {
+  try {
+    await lstat(path)
+    return true
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException).code ?? '')) return false
+    throw error
+  }
 }
 
 export async function readPrivateNativeAgentElfMetadata(path: string): Promise<Elf | undefined> {

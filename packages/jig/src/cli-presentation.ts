@@ -154,7 +154,7 @@ export function privateCliHumanText(
         }
       line = commandText(line)
       const section =
-        /^(Run output:|Approval environment matches|Approval validity not checked|No approved revision|ACP runtimes selected|Project entrypoint|Packages \(|Bindings \(|Run targets \(|Targets after approval:|Review changes|Jig project|Warning:|Error:|Review could not finish|Run failed|Execution lost|Project ready|Created |Execution completed|Approval required|Review required|Review declined|Command interrupted|Run cancelled|Waiting for your approval)/.test(
+        /^(Run output:|Approval environment matches|Approval validity not checked|No approved revision|ACP runtimes selected|Project entrypoint|Packages \(|Bindings \(|Run targets \(|Targets after approval:|Review changes|Jig project|Warning:|Error:|Review could not finish|Agent setup for unavailable targets|Run failed|Execution lost|Project ready|Review recorded|Approval unchanged|Approved targets:|Created |Execution completed|Approval required|Review required|Review declined|Command interrupted|Run cancelled|Waiting for your approval)/.test(
           line,
         )
       const wrapped = wrapHumanLine(line, columns)
@@ -176,7 +176,7 @@ export function privateCliHumanText(
             (_match, indent: string, flag: string, value?: string) =>
               `${indent}\u001b[${syntaxColor('literal', env)}m${flag}\u001b[0m${value === undefined ? '' : ` \u001b[${syntaxColor(value === 'off' ? 'string' : 'number', env)}m${value}\u001b[0m`}`,
           )
-        else if (/^ {2}"(?:[^"\\]|\\.)*" - (?:ready|unavailable)$/.test(line))
+        else if (/^ {2}(?:Default target )?"(?:[^"\\]|\\.)*" - (?:ready|unavailable)$/.test(line))
           rendered = line.replace(/(ready|unavailable)$/, (status) =>
             privateCliHeading(status, status === 'ready' ? 'success' : 'warning', true),
           )
@@ -196,7 +196,11 @@ export function privateCliHumanText(
           rendered = privateCliHeading(wrapped, 'warning', true)
         else if (/^ {2}(?:Next step|Or use (?:Codex|Claude Code))$/.test(line))
           rendered = privateCliHeading(wrapped, 'info', true)
-        else if (/^(Error:|Review could not finish|Run failed|Execution lost)/.test(line))
+        else if (
+          /^(Error:|Review could not finish|Agent setup for unavailable targets|Run failed|Execution lost)/.test(
+            line,
+          )
+        )
           rendered = privateCliHeading(wrapped, 'error', true)
         else if (
           /^(Changed:|Warning:|Approval validity not checked|Approval required|Review required|Review declined|Command interrupted|Run cancelled)/.test(
@@ -204,7 +208,11 @@ export function privateCliHumanText(
           )
         )
           rendered = privateCliHeading(wrapped, 'warning', true)
-        else if (/^(Project ready|Created |Execution completed)/.test(line))
+        else if (
+          /^(Project ready|Review recorded|Approval unchanged|Approved targets:|Created |Execution completed)/.test(
+            line,
+          )
+        )
           rendered = privateCliHeading(wrapped, 'success', true)
         else if (
           /^\s*(?:Diagnostic code:|Category:|Executable:|Diagnostics:|(?:Selection(?: context)?(?: \(exact client line unknown\))?|Named policy(?: \(exact client line unknown\))?|Client|Setup details):|"digest": "sha256:|Unavailable:|Flows needing live updates|Prepared files and dependency layout are unchanged\.|Flow source, prepared dependencies, settings and permissions are unchanged\.)/.test(

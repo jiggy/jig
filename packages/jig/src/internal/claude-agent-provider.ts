@@ -5,9 +5,17 @@ import {
   type PrivateAcpAgentProvider,
   type PrivateAcpReadOnlyMount,
 } from './acp-agent-provider.js'
-import { checkAcpSetup, configuredAcpModel, PrivateAcpSetupError } from './acp-setup-diagnostics.js'
+import {
+  checkAcpSetup,
+  configuredAcpModel,
+  markExpectedAcpRefusal,
+  PrivateAcpSetupError,
+} from './acp-setup-diagnostics.js'
 import { resolvePrivateNativeAgentExecutable } from './native-agent-executable.js'
-import { inspectPrivateNativeAgentRuntime } from './native-agent-runtime.js'
+import {
+  inspectPrivateNativeAgentRuntime,
+  type PrivateNativeAgentRuntimeInspector,
+} from './native-agent-runtime.js'
 
 const CLAUDE_CLIENT = 'anthropic-claude-code'
 const DEFAULT_MODEL = 'default'
@@ -66,6 +74,7 @@ export async function openPrivateClaudeAgentProvider(
   selectedModel?: string,
   authProfile?: string,
   reasoningEffort?: string,
+  inspectRuntime: PrivateNativeAgentRuntimeInspector = inspectPrivateNativeAgentRuntime,
 ): Promise<PrivateAcpAgentProvider> {
   environment = Object.freeze({ ...environment })
   const executablePath = await resolvePrivateNativeAgentExecutable(
@@ -74,7 +83,7 @@ export async function openPrivateClaudeAgentProvider(
     projectDirectory,
   )
   const runtime = await checkAcpSetup('installation', () =>
-    inspectPrivateNativeAgentRuntime(executablePath, projectDirectory),
+    inspectRuntime(executablePath, projectDirectory),
   )
   const support = Object.freeze({
     ...(authProfile === undefined ? {} : { authProfile }),
@@ -92,7 +101,7 @@ export async function openPrivateClaudeAgentProvider(
   const hasApiKey = apiKey !== undefined && apiKey.length > 0
   const hasAuthToken = authToken !== undefined && authToken.length > 0
   if (hasApiKey && hasAuthToken) {
-    throw new PrivateAcpSetupError('api')
+    throw markExpectedAcpRefusal(new PrivateAcpSetupError('api'))
   }
   if (
     apiKey !== undefined ||
@@ -101,8 +110,8 @@ export async function openPrivateClaudeAgentProvider(
     apiBaseURL !== undefined
   ) {
     const model = configuredAcpModel(selectedModel ?? apiModel)
-    if (model === undefined) throw new PrivateAcpSetupError('model')
-    if (!hasApiKey && !hasAuthToken) throw new PrivateAcpSetupError('api')
+    if (model === undefined) throw markExpectedAcpRefusal(new PrivateAcpSetupError('model'))
+    if (!hasApiKey && !hasAuthToken) throw markExpectedAcpRefusal(new PrivateAcpSetupError('api'))
     const provider = await checkAcpSetup('api', () =>
       createPrivateClaudeAnthropicApiAgentProvider({
         ...support,
@@ -116,8 +125,8 @@ export async function openPrivateClaudeAgentProvider(
     return provider
   }
   const token = environment.CLAUDE_CODE_OAUTH_TOKEN
-  if (token === undefined) {
-    throw new PrivateAcpSetupError('login')
+  if (token === undefined || token.length === 0) {
+    throw markExpectedAcpRefusal(new PrivateAcpSetupError('login'))
   }
   const model = configuredAcpModel(selectedModel ?? environment.CLAUDE_MODEL)
   const provider = await checkAcpSetup('login', () =>

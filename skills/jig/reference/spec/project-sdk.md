@@ -236,20 +236,21 @@ and Bun lock own dependency versions. The package must contain a valid FLOW
 entrypoint and its own declarations; JavaScript exports are not invoked to
 discover it. A library without a FLOW entrypoint is not a Flow provider.
 
-Workspace dependencies use a captured workspace; the Jig application can be
+Workspace dependencies use a captured workspace. The Jig application can be
 its root or a declared member. Root dependency selection captures package metadata
 and the selected dependency closure, not unrelated application files.
 Workspace-root `patchedDependencies`
 may select captured bounded `.patch` files, applied by contained Bun preparation.
-Member-local patches, overrides and catalogs
-are not supported by that preparation profile. Registry
-dependencies use existing bounded, script-disabled Bun preparation. Review
-does not traverse live installation links. Missing locks require the existing
-explicit resolution-network permission; Run never installs or resolves.
-The resulting package source, contract and execution closure are retained
-together. Selecting an implementation does not grant its required resources.
-Dependency Flow selection is recaptured and prepared at each review, including
-the existing resolution permission for a missing lock.
+The preparation profile excludes member-local patches, overrides and catalogs.
+
+Registry dependencies use bounded, script-disabled Bun preparation. Review captures
+the current installer inputs and may reuse the project's verified approved
+preparation. This includes the generated lock when unchanged unlocked inputs
+match. A new unlocked preparation requires explicit resolution-network permission.
+
+Review retains the package source, contract and execution closure together.
+Selecting an implementation does not grant its required resources.
+Run uses the retained closure without installation or resolution.
 
 The wire target remains an ordinary Flow; its retained logical package address
 is the `npm:` selector. A dependency may require settings and grants through
@@ -322,10 +323,14 @@ resource kind. These slots use the ordinary execution capacity.
 [Grants](grants.md) owns capture limits and explicit authority approval.
 
 Parent permissions are never inherited. A simple ACP policy needs no separate
-grant file. The review-only `--agent` argument can propose another client
-across selected ACP policies while preserving the source declarations.
-[Project policy](project-policy.md#review-client-selection) defines its retained
-meaning and refusal rules. It adds no Binding field or Run override.
+grant file. The operator can choose the client for unpinned ACP policies during review.
+An explicit `--agent` takes precedence over `JIG_AGENT_PREFERENCE`.
+The selection leaves the source declarations unchanged.
+[Project policy](project-policy.md#review-client-selection) defines its retained meaning.
+
+Planning shows exact target availability before approval.
+Known ACP prerequisite failures block the affected targets and their selected dependents.
+Independent ready targets remain usable under the same approved generation.
 
 `attachments` optionally binds declared read attachments to project-relative
 directories, for example `attachments: { decoder: "./tools/base64" }`.

@@ -82,6 +82,12 @@ tests use genuine host capture through their own fixture entry.
   Discovery and selected-package capture exclude protected state before opening it.
   Descendants keep the ordinary guard. Package contents cannot register roots or receive their host descriptors.
 
+- Qualify each independent selected ACP slot after a known setup refusal.
+  Keep the exact affected graph in one reviewed generation. CLI and SDK
+  planning share the dispositions. Launch qualifies current authority separately.
+  The Agent preference comes only from the operator environment, below source
+  pins and an explicit choice for this review.
+
 - Provider credentials are host configuration and must not enter Flow input,
   project state, artifacts, diagnostics, or unrelated provider processes.
   The execution guide owns private operator proxy delivery for each reviewed

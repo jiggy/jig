@@ -47,7 +47,6 @@ const options = {
     codex: "jig review './project' --agent codex --allow-resolution-network --verification strict",
     claude:
       "jig review './project' --agent claude --allow-resolution-network --verification strict",
-
   },
 }
 
@@ -56,17 +55,22 @@ describe('concise review Agent recovery', () => {
 
   test('one missing client has a short cause, location and complete recovery commands', () => {
     const text = renderReviewAgentSetup(
-      report([issue({ sourceClient: 'default', location: { path: 'bindings/model.ts', line: 5, column: 33, kind: 'selection-context' }, alternatives: ['codex'] })]),
+      report([
+        issue({
+          sourceClient: 'default',
+          location: { path: 'bindings/model.ts', line: 5, column: 33, kind: 'selection-context' },
+          alternatives: ['codex'],
+        }),
+      ]),
       compactOptions,
     )
-    expect(text).toBe(`Review could not finish
+    expect(text).toBe(`Agent setup for unavailable targets
 
   Agent unavailable: Claude Code executable not found.
   Selection context: "bindings/model.ts":5:33; slot "native".
 
   Next step
     Install Claude Code, add it to PATH, or set CLAUDE_PATH to its absolute executable path.
-    $ ${options.retryCommand}
 
   Or use Codex
     Executable found; login and readiness not checked.
@@ -75,8 +79,10 @@ describe('concise review Agent recovery', () => {
 
   Diagnostic code: PROJECT_ACP_CLAUDE_EXECUTABLE
 
-  No new approval. Previous approval unchanged. No Flow or model call started.
-  Setup details: add --details to your review command.
+  Correct the selected prerequisite and review again to enable affected targets.
+
+  $ ${options.retryCommand}
+
 `)
     expect(text.split(/\s+/).length).toBeLessThan(140)
     expect(text).not.toContain('Affected direct recipients')
@@ -88,7 +94,13 @@ describe('concise review Agent recovery', () => {
 
   test('colour highlights the blocker and actions without changing plain or narrow output', () => {
     const text = renderReviewAgentSetup(
-      report([issue({ sourceClient: 'default', location: { path: 'bindings/model.ts', line: 5, column: 33, kind: 'selection-context' }, alternatives: ['codex'] })]),
+      report([
+        issue({
+          sourceClient: 'default',
+          location: { path: 'bindings/model.ts', line: 5, column: 33, kind: 'selection-context' },
+          alternatives: ['codex'],
+        }),
+      ]),
       compactOptions,
     )
     for (const columns of [undefined, 80, 32]) {
@@ -96,7 +108,7 @@ describe('concise review Agent recovery', () => {
       const colored = privateCliHumanText(text, true, columns)
       // biome-ignore lint/suspicious/noControlCharactersInRegex: Compare styled terminal data with its plain fallback.
       expect(colored.replace(/\u001b\[[0-9;]*m/g, '')).toBe(plain)
-      expect(colored).toContain('\u001b[1;31mReview could not finish')
+      expect(colored).toContain('\u001b[1;31mAgent setup for unavailable')
       expect(colored).toContain('\u001b[1;33m  Agent unavailable:')
       expect(colored).toContain('\u001b[1m  Next step')
       expect(colored).toContain('\u001b[1m  Or use Codex')
@@ -113,7 +125,9 @@ describe('concise review Agent recovery', () => {
       compactOptions,
     )
     expect(text).toContain('CLAUDE_PATH was rejected. PATH was not used.')
-    expect(text).toContain('Set CLAUDE_PATH to an absolute Claude Code executable, or unset it to use PATH.')
+    expect(text).toContain(
+      'Set CLAUDE_PATH to an absolute Claude Code executable, or unset it to use PATH.',
+    )
     expect(text).not.toContain('executable not found')
   })
 
@@ -166,7 +180,7 @@ describe('concise review Agent recovery', () => {
 describe('read-only review Agent setup diagnostics', () => {
   test('details retain provenance, passive alternatives, selected-client repair and one safe retry', () => {
     const text = renderReviewAgentSetup(report(), options)
-    expect(text).toContain('Review could not finish')
+    expect(text).toContain('Agent setup for unavailable targets')
     expect(text).toContain('Claude Code is selected, but no usable executable')
     expect(text).toContain('"bindings/model.ts":5:33; slot "native"')
     expect(text).toContain('captured source client literal')
@@ -180,12 +194,9 @@ describe('read-only review Agent setup diagnostics', () => {
     expect(text).toContain(options.retryCommand)
     expect(text).not.toContain('--yes')
     expect(text).not.toContain('--allow-authority-changes')
-    expect(text).toContain('including code-only entrypoints')
     expect(text).not.toContain('add --agent claude or --agent codex on the retry below')
     expect(text).toContain('change the source client value from')
     expect(text).toContain('All observed source policy facts')
-    expect(text).toContain('No new approval was recorded. Any existing approval remains unchanged.')
-    expect(text).toContain('No Flow or model call started.')
   })
 
   test('computed and missing coordinates give honest inspection guidance', () => {
@@ -245,7 +256,10 @@ describe('read-only review Agent setup diagnostics', () => {
   })
 
   test('non-executable causes never display alternative installations', () => {
-    const text = renderReviewAgentSetup(report([issue({ code: 'PROJECT_ACP_CLAUDE_MODEL' })]), options)
+    const text = renderReviewAgentSetup(
+      report([issue({ code: 'PROJECT_ACP_CLAUDE_MODEL' })]),
+      options,
+    )
     expect(text).toContain('model configuration is missing or invalid')
     expect(text).toContain('To keep Claude Code:')
     expect(text).not.toContain('Detected alternatives')
@@ -320,7 +334,7 @@ describe('read-only review Agent setup diagnostics', () => {
     const detailed = renderReviewAgentSetup(report([value]), { ...options, details: true })
     expect(detailed).toContain('known direct recipients are omitted')
     expect(Buffer.byteLength(detailed)).toBeLessThan(131_072)
-    expect(detailed).toContain('No new approval')
+    expect(detailed).toContain('Correct the selected prerequisite')
     expect(detailed).toContain(options.retryCommand)
   })
 
@@ -363,21 +377,21 @@ describe('review-only client selection disclosure', () => {
   }
   test('explains unpinned scope, effective clients and explicit future review selection', () => {
     const text = renderReviewAgentSelections(selected(), { agent: 'codex', details: false })
-    expect(text).toContain('unpinned ACP policies')
+    expect(text).toContain('Only unpinned ACP clients use this choice')
     expect(text).toContain('source "default" -> effective "codex"')
     expect(text).toContain('"bindings/model.ts":5 (selection context, not a client literal)')
-    expect(text).toContain('leaves source unchanged')
-    expect(text).toContain('HTTP-backed Agents and Flow routes are unaffected')
-    expect(text).toContain('Supply --agent codex or select interactively')
+    expect(text).toContain('Unset it to clear the preference')
     expect(text).toContain('Explicit pins remain unchanged')
     expect(text).toContain('normal exact approval still applies')
   })
-  test('a known previous flag is explained on bare review without inventing current-source provenance', () => {
-    const text = renderReviewAgentSelections(selected(), { previousAgent: 'codex', details: false })
-    expect(text).toContain('previous approval used --agent codex')
-    expect(text).toContain('earlier flag is not reused')
-    expect(text).toContain('complete captured code and source-derived client policy together')
-    expect(text).toContain('failed or declined review retains the earlier approved code and client')
+  test('shows an operator preference and the effect of an explicit one-review choice', () => {
+    const value = { ...selected(), preference: 'codex' as const, usedPreference: true as const }
+    expect(renderReviewAgentSelections(value, { details: false })).toContain(
+      'Codex is selected for unpinned ACP policies from JIG_AGENT_PREFERENCE',
+    )
+    expect(renderReviewAgentSelections(value, { agent: 'claude', details: false })).toContain(
+      'Claude Code is selected for this review. A one-review selection takes precedence over JIG_AGENT_PREFERENCE.',
+    )
     expect(renderReviewAgentSelections(selected(), { details: false })).toBe('')
   })
   test('both views retain exact known omission counts and a safe output bound', () => {
@@ -388,7 +402,7 @@ describe('review-only client selection disclosure', () => {
     const details = renderReviewAgentSelections(value, { agent: 'codex', details: true })
     expect(Buffer.byteLength(details)).toBeLessThan(131_072)
     expect(details).toContain('known selected ACP recipients are omitted')
-    expect(details).toContain('Supply --agent codex or select interactively')
+    expect(details).toContain('Unset it to clear the preference')
   })
 })
 

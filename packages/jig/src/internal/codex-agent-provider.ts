@@ -19,7 +19,10 @@ import {
   PrivateNativeAgentExecutableUnavailableError,
   resolvePrivateNativeAgentExecutable,
 } from './native-agent-executable.js'
-import { inspectPrivateNativeAgentRuntime } from './native-agent-runtime.js'
+import {
+  inspectPrivateNativeAgentRuntime,
+  type PrivateNativeAgentRuntimeInspector,
+} from './native-agent-runtime.js'
 
 const CODEX_CLIENT = 'openai-codex'
 const SANDBOX_LAUNCHER_PATH = '/agent/codex-agent-launcher.js'
@@ -127,6 +130,7 @@ export async function openPrivateCodexAgentProvider(
   selectedModel?: string,
   authProfile?: string,
   reasoningEffort?: string,
+  inspectRuntime: PrivateNativeAgentRuntimeInspector = inspectPrivateNativeAgentRuntime,
 ): Promise<PrivateAcpAgentProvider> {
   environment = Object.freeze({ ...environment })
   let executablePath: string
@@ -146,7 +150,7 @@ export async function openPrivateCodexAgentProvider(
   }
   let runtime: Awaited<ReturnType<typeof inspectPrivateNativeAgentRuntime>>
   try {
-    runtime = await inspectPrivateNativeAgentRuntime(executablePath, projectDirectory)
+    runtime = await inspectRuntime(executablePath, projectDirectory)
   } catch (error) {
     if (error instanceof PrivateAcpSetupError) throw error
     throw new PrivateCodexRuntimeUnavailableError('the Codex installation runtime is unavailable', {
@@ -167,15 +171,13 @@ export async function openPrivateCodexAgentProvider(
   const nativeBubblewrapPath = nativeBubblewrap.path
   let bubblewrapRuntime: Awaited<ReturnType<typeof inspectPrivateNativeAgentRuntime>>
   try {
-    bubblewrapRuntime = await inspectPrivateNativeAgentRuntime(
-      nativeBubblewrapPath,
-      projectDirectory,
-    )
+    bubblewrapRuntime = await inspectRuntime(nativeBubblewrapPath, projectDirectory)
     if (bubblewrapRuntime.pathPrefix) throw new Error('wrapped Bubblewrap is unsupported')
   } catch (error) {
-    throw new PrivateCodexSandboxUnavailableError('the Codex sandbox runtime is unavailable', {
-      cause: error,
-    })
+    const refusal = new PrivateCodexSandboxUnavailableError(
+      'the Codex sandbox runtime is unavailable',
+    )
+    throw isExpectedAcpRefusal(error) ? markExpectedAcpRefusal(refusal) : refusal
   }
   const mounts = new Map<string, PrivateAcpReadOnlyMount>()
   for (const mount of [...runtime.mounts, ...bubblewrapRuntime.mounts]) {
@@ -211,10 +213,11 @@ export async function openPrivateCodexAgentProvider(
     api !== undefined
   ) {
     const model = configuredAcpModel(selectedModel ?? apiModel)
-    if (model === undefined) throw new PrivateAcpSetupError('model')
-    if (apiKey === undefined) throw new PrivateAcpSetupError('api')
+    if (model === undefined) throw markExpectedAcpRefusal(new PrivateAcpSetupError('model'))
+    if (apiKey === undefined || apiKey.length === 0)
+      throw markExpectedAcpRefusal(new PrivateAcpSetupError('api'))
     if (api !== undefined && api !== 'responses') {
-      throw new PrivateAcpSetupError('api')
+      throw markExpectedAcpRefusal(new PrivateAcpSetupError('api'))
     }
     const provider = await checkAcpSetup('api', () =>
       createPrivateCodexOpenAIApiAgentProvider({
@@ -234,7 +237,8 @@ export async function openPrivateCodexAgentProvider(
     credential = await projectPrivateCodexSubscriptionCredential(join(sourceHome, 'auth.json'))
   } catch (error) {
     if (error instanceof PrivateAcpSetupError) throw error
-    throw new PrivateCodexLoginUnavailableError('Codex file-backed login is unavailable')
+    const refusal = new PrivateCodexLoginUnavailableError('Codex file-backed login is unavailable')
+    throw isExpectedAcpRefusal(error) ? markExpectedAcpRefusal(refusal) : refusal
   }
   const model = configuredAcpModel(selectedModel ?? environment.CODEX_MODEL)
   const provider = await createPrivateCodexSubscriptionAgentProvider({
@@ -253,10 +257,19 @@ export async function openPrivateCodexAgentProvider(
  * contained Run. The source file itself is never mounted.
  */
 export async function projectPrivateCodexSubscriptionCredential(path: string): Promise<Uint8Array> {
-  const exact = await exactFile(path, 'Codex subscription credential')
+  let exact: string
+  try {
+    exact = await realpath(path)
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException)?.code ?? ''))
+      throw markExpectedAcpRefusal(new PrivateAcpSetupError('login'))
+    throw error
+  }
   const information = await lstat(exact)
   const uid = typeof process.getuid === 'function' ? process.getuid() : -1
   if (
+    exact !== path ||
+    !information.isFile() ||
     information.uid !== uid ||
     information.nlink !== 1 ||
     (information.mode & 0o077) !== 0 ||
@@ -264,11 +277,12 @@ export async function projectPrivateCodexSubscriptionCredential(path: string): P
   ) {
     throw new Error('Codex subscription credential is invalid')
   }
+  const sourceBytes = await readFile(exact, 'utf8')
   let parsed: unknown
   try {
-    parsed = JSON.parse(await readFile(exact, 'utf8'))
+    parsed = JSON.parse(sourceBytes)
   } catch {
-    throw new Error('Codex subscription credential is invalid')
+    throw markExpectedAcpRefusal(new PrivateAcpSetupError('login'))
   }
   if (
     !isRecord(parsed) ||
@@ -276,7 +290,7 @@ export async function projectPrivateCodexSubscriptionCredential(path: string): P
     parsed.OPENAI_API_KEY !== null ||
     !isRecord(parsed.tokens)
   ) {
-    throw new Error('Codex subscription credential is invalid')
+    throw markExpectedAcpRefusal(new PrivateAcpSetupError('login'))
   }
   const source = parsed
   const tokens = parsed.tokens
@@ -284,13 +298,13 @@ export async function projectPrivateCodexSubscriptionCredential(path: string): P
     !SUBSCRIPTION_CREDENTIAL_KEYS.every((key) => Object.hasOwn(source, key)) ||
     !SUBSCRIPTION_TOKEN_KEYS.every((key) => Object.hasOwn(tokens, key))
   ) {
-    throw new Error('Codex subscription credential is invalid')
+    throw markExpectedAcpRefusal(new PrivateAcpSetupError('login'))
   }
   if (
     !exactKeys(parsed, SUBSCRIPTION_CREDENTIAL_KEYS) ||
     !exactKeys(parsed.tokens, SUBSCRIPTION_TOKEN_KEYS, ['oauth_provenance', 'login_owner_id'])
   ) {
-    throw new PrivateAcpSetupError('login-layout')
+    throw markExpectedAcpRefusal(new PrivateAcpSetupError('login-layout'))
   }
   // Known native metadata stays opaque and never supplies Run authority or identity.
   // Build the same non-refreshable projection from the bearer and account alone.
@@ -302,7 +316,7 @@ export async function projectPrivateCodexSubscriptionCredential(path: string): P
     typeof parsed.tokens.id_token !== 'string' ||
     typeof parsed.tokens.refresh_token !== 'string'
   ) {
-    throw new Error('Codex subscription credential is invalid')
+    throw markExpectedAcpRefusal(new PrivateAcpSetupError('login'))
   }
   const projected = encoder.encode(
     JSON.stringify({
@@ -317,7 +331,13 @@ export async function projectPrivateCodexSubscriptionCredential(path: string): P
       },
     }),
   )
-  return requireSubscriptionCredential(projected).bytes
+  try {
+    return requireSubscriptionCredential(projected).bytes
+  } catch {
+    throw markExpectedAcpRefusal(new PrivateAcpSetupError('login'))
+  } finally {
+    projected.fill(0)
+  }
 }
 
 /**
@@ -518,7 +538,11 @@ async function nativeBubblewrapFor(
   let system: string | undefined
   try {
     system = await resolvePrivateNativeAgentExecutable('bwrap', environment, projectDirectory)
-  } catch {
+  } catch (error) {
+    if (!isExpectedAcpRefusal(error))
+      throw new PrivateCodexSandboxUnavailableError('Codex Bubblewrap could not be verified', {
+        cause: error,
+      })
     /* No eligible operator helper; check the installation's bundle. */
   }
   if (system !== undefined) {
@@ -549,7 +573,9 @@ async function nativeBubblewrapFor(
       }
       return { path, source: 'bundled' }
     }
-    throw new PrivateCodexSandboxUnavailableError('Codex bundled Bubblewrap is unavailable')
+    throw markExpectedAcpRefusal(
+      new PrivateCodexSandboxUnavailableError('Codex bundled Bubblewrap is unavailable'),
+    )
   } catch (error) {
     if (error instanceof PrivateCodexSandboxUnavailableError) throw error
     throw new PrivateCodexSandboxUnavailableError('Codex bundled Bubblewrap is unavailable')

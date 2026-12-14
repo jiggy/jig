@@ -265,14 +265,14 @@ Native Codex and Claude Code clients selected by ACP grants are discovered on th
 specific installation. Review shows the resolved executable; project-local
 binaries are excluded from implicit discovery. See [Choose an Agent](https://jig.md/build/agents)
 for supported installations and authentication.
-Keep a simple ACP policy inline in its Binding. Review reports a missing selected
-client with its captured setting and detected executable alternatives. Edit the
-source for a lasting preference, or use `jig review --agent codex` to propose Codex
-for all selected ACP resources in this approval. The flag leaves source unchanged;
-repeat it on later reviews. Bare review returns to source choices, while Run keeps
-using the exact approved client and code. Model pins or incompatible retention
-can refuse a cross-client override. Unavailable selected ACP prerequisites stop
-CLI review before new approval; no Flow starts. An ACP grant can pin effort
+Keep a simple ACP policy inline in its Binding.
+Use `jig review --agent codex` for one review or export `JIG_AGENT_PREFERENCE=codex` for later reviews.
+Unset the variable to clear the preference.
+Explicit source pins take precedence for their slots.
+Review shows missing prerequisites and affected targets before approval.
+Independent ready targets remain usable after ordinary approval.
+Runs use the exact approved clients.
+An ACP grant can pin effort
 with `reasoningEffort: 'low'`, including when the operator chooses the client
 during review. Jig requires the selected client to confirm it before a prompt.
 

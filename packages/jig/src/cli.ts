@@ -92,7 +92,10 @@ import { PRIVATE_FLOW_NAVIGATION_LIMITS } from './internal/inspection-policy.js'
 import { PrivateInstalledBundleError } from './internal/installed-bun-support.js'
 import { PrivateAttemptError } from './internal/prepared-attempt-store.js'
 import { privateProfileSpan } from './internal/private-profile.js'
-import type { PrivateAgentReadinessReport } from './internal/review-agent-setup.js'
+import {
+  PRIVATE_AGENT_PREFERENCE_ENV,
+  type PrivateAgentReadinessReport,
+} from './internal/review-agent-setup.js'
 import { PrivateRootRunFiles } from './internal/root-run-files.js'
 import {
   PRIVATE_ROOTLESS_COMMAND_OVERHEAD_ALLOWANCE_MS,
@@ -434,7 +437,7 @@ it retains private snapshots and, after approval, updates jig.lock.
   --yes                      Approve the displayed revision without a prompt
   --allow-authority-changes   Also approve new or changed resource grants
   --details                  Show complete policy and retained setup details
-  --agent CLIENT             Select codex or claude for unpinned ACP grants
+  --agent CLIENT             Select codex or claude for unpinned ACP grants for this review
   --generate-contracts                 Generate contracts with Jig's bundled TypeSpec tool
                              Writes managed companions before Run approval
 
@@ -447,12 +450,13 @@ Examples:
 Resolution can contact dependency-selected public or private-network services
 before graph validation. Requests cannot be undone by declining approval.
 --yes alone does not approve new resource authority or resolution networking.
-Unavailable selected ACP prerequisites stop review before new approval.
+Review shows which targets can run. Missing Agent prerequisites block affected targets.
 Diagnostics identify the captured source setting and detected executable options.
 Omit client in an ACP grant to select an Agent during interactive review.
 --agent CLIENT selects only unpinned ACP grants, leaving source
 unchanged. Explicit client pins and their model or retention requirements stay intact.
-Later reviews require another choice; they may suggest the previously approved client.
+Set ${PRIVATE_AGENT_PREFERENCE_ENV}=codex or claude in your operator environment to remember a choice.
+Unset it to clear the preference. --agent takes precedence for one review.
 Run uses the approved client and code together; review never rewrites grants.
 Supplied locks stay frozen; stale locks must be updated explicitly.
 Set ${PRIVATE_BUN_HTTPS_PROXY_ENV} to route the fixed installer's HTTPS requests.
@@ -2076,21 +2080,8 @@ async function executeReview(arguments_: readonly string[], runtime: CliRuntime)
     `Reviewing ${asciiJsonString(basename(resolve(runtime.currentDirectory, parsed.project)))}`,
   )
   let readiness: PrivateAgentReadinessReport | undefined
-  let previousAgent: NativeAcpClient | undefined
   let selectedReviewAgent = parsed.agent
-  try {
-    const approved = await inspectPrivateApprovedProject(
-      resolve(runtime.currentDirectory, parsed.project),
-    )
-    if (approved !== null && typeof approved === 'object' && !Array.isArray(approved)) {
-      const origin = (approved as Readonly<Record<string, JsonValue>>).agentOverride
-      if (typeof origin === 'string' && ['codex', 'claude'].includes(origin))
-        previousAgent = origin as NativeAcpClient
-    }
-  } catch {
-    // Ordinary project acquisition reports unsafe/unreadable state. A missing
-    // optional historical explanation must never select an effective client.
-  }
+  let unchanged = false
   const unsafeRetryPath =
     parsed.project.length > 4096 || /[\p{Cc}\u2028\u2029]/u.test(parsed.project)
   const reviewCommand = (agent = parsed.agent) =>
@@ -2115,6 +2106,20 @@ async function executeReview(arguments_: readonly string[], runtime: CliRuntime)
       claude: reviewCommand('claude'),
     },
   }
+  function showSetup(): void {
+    if (readiness === undefined) return
+    const choices = renderReviewAgentSelections(readiness, {
+      ...(selectedReviewAgent === undefined ? {} : { agent: selectedReviewAgent }),
+      details: parsed.details,
+    })
+    if (choices !== '') runtime.writeError(choices)
+    if (!readiness.selectedAcpUnavailable) return
+    if (unsafeRetryPath && parsed.project !== runtime.currentDirectory)
+      runtime.writeError(
+        'The retry below is a template: replace PROJECT_DIRECTORY with your safely quoted project path.\n\n',
+      )
+    runtime.writeError(renderReviewAgentSetup(readiness, setupPresentation))
+  }
   const result = await withProjectSession(
     resolve(runtime.currentDirectory, parsed.project),
     runtime,
@@ -2124,18 +2129,14 @@ async function executeReview(arguments_: readonly string[], runtime: CliRuntime)
       )
       runtime.signal?.throwIfAborted()
       runtime.progress.complete(true)
-      // A private injected host may return after observation. The CLI still
-      // refuses before both unchanged success and admission.
-      if (readiness?.selectedAcpUnavailable)
-        throw new ProjectAdministrationError(
-          'UNAVAILABLE',
-          'Selected ACP prerequisites are unavailable.',
-          { code: 'JIG_REVIEW_AGENT_UNAVAILABLE', path: 'jig.ts' },
-        )
-      if (plan.state === 'unchanged') return 0
+      if (plan.state === 'unchanged') {
+        unchanged = true
+        return 0
+      }
       runtime.writeOutput(
         `${(parsed.details ? plan.review.details : plan.review.text).trimEnd()}\n`,
       )
+      showSetup()
       if (parsed.yes && plan.review.authorityChanges && !parsed.allowAuthorityChanges)
         throw new CliDiagnostic(
           'JIG_AUTHORITY_APPROVAL_REQUIRED',
@@ -2184,19 +2185,14 @@ async function executeReview(arguments_: readonly string[], runtime: CliRuntime)
                 'This project uses the default Agent selection. Choose the native client for this review. Installation and credentials will be checked before approval.\n',
               )
               const answer = (
-                await runtime.answer(
-                  previousAgent === undefined
-                    ? 'Agent [codex / claude; Enter cancels]: '
-                    : `Agent [codex / claude; Enter selects ${previousAgent}]: `,
-                  runtime.signal,
-                )
+                await runtime.answer('Agent [codex / claude; Enter cancels]: ', runtime.signal)
               ).trim()
               runtime.signal?.throwIfAborted()
-              if (answer === '' && previousAgent === undefined) {
+              if (answer === '') {
                 runtime.writeNotice('Agent selection cancelled. No approval was recorded.\n')
                 return undefined
               }
-              const chosen = answer === '' ? previousAgent : answer
+              const chosen = answer
               if (!['codex', 'claude'].includes(chosen as string)) {
                 runtime.writeNotice('Choose codex or claude. No approval was recorded.\n')
                 return undefined
@@ -2215,26 +2211,6 @@ async function executeReview(arguments_: readonly string[], runtime: CliRuntime)
           }),
       onAgentReadiness: (report) => {
         readiness = report
-        if (unsafeRetryPath && parsed.project !== runtime.currentDirectory)
-          runtime.writeError(
-            'The retry below is a template: replace PROJECT_DIRECTORY with your safely quoted project path.\n\n',
-          )
-        if (selectedReviewAgent !== undefined || previousAgent !== undefined) {
-          runtime.progress.complete(true)
-          runtime.writeError(
-            renderReviewAgentSelections(report, {
-              ...(selectedReviewAgent === undefined ? {} : { agent: selectedReviewAgent }),
-              ...(previousAgent === undefined ? {} : { previousAgent }),
-              details: parsed.details,
-            }),
-          )
-        }
-        if (report.selectedAcpUnavailable)
-          throw new ProjectAdministrationError(
-            'UNAVAILABLE',
-            'Selected ACP prerequisites are unavailable.',
-            { code: 'JIG_REVIEW_AGENT_UNAVAILABLE', path: 'jig.ts' },
-          )
       },
       ...(parsed.allowResolutionNetwork
         ? {
@@ -2258,27 +2234,27 @@ async function executeReview(arguments_: readonly string[], runtime: CliRuntime)
           }
         : {}),
     },
-  ).catch((error: unknown) => {
-    if (
-      !(error instanceof ProjectAdministrationError) ||
-      error.diagnostic?.code !== 'JIG_REVIEW_AGENT_UNAVAILABLE' ||
-      !readiness?.selectedAcpUnavailable
-    )
-      throw error
-    // Offer setup retry instructions only when no session-close failure was reported.
-    runtime.progress.complete(true)
-    runtime.writeError(renderReviewAgentSetup(readiness, setupPresentation))
-    return 2
-  })
+  )
   runtime.signal?.throwIfAborted()
   if (result === 0) {
+    if (unchanged) {
+      showSetup()
+      if (readiness?.unavailableTargets)
+        runtime.writeOutput(
+          `Approved targets: ${readiness.readyTargets} ready, ${readiness.unavailableTargets} unavailable.\n`,
+        )
+    }
     if (readiness?.readyTargets === 0)
       runtime.writeOutput(
-        'Review recorded\n\n  No approved targets are ready. Resolve the retained target requirements and review again.\n  No Flow was started.\n\n  $ jig inspect\n',
+        `${unchanged ? 'Approval unchanged' : 'Review recorded'}\n\n  No approved targets are ready. Resolve the retained target requirements and review again.\n  No Flow was started.\n\n  $ jig inspect\n`,
       )
     else if (readiness?.entrypoint?.state === 'unavailable')
       runtime.writeOutput(
-        'Review recorded\n\n  The approved default target is unavailable. Inspect its retained cause, or choose a ready target explicitly.\n  No Flow was started.\n\n  $ jig inspect\n',
+        `${unchanged ? 'Approval unchanged' : 'Review recorded'}\n\n  The approved default target is unavailable. Inspect its retained cause, or choose a ready target explicitly.\n  No Flow was started.\n\n  $ jig inspect\n`,
+      )
+    else if (readiness?.unavailableTargets)
+      runtime.writeOutput(
+        `${unchanged ? 'Approval unchanged' : 'Review recorded'}\n\n  Some approved targets are unavailable. Choose a ready target from the approved list.\n  No Flow was started.\n\n  $ jig inspect\n`,
       )
     else
       runtime.writeOutput(
@@ -3680,8 +3656,7 @@ export function renderFailure(error: unknown, runtime: Pick<CliRuntime, 'writeEr
         'this ACP policy requires retained Codex sessions. Review the indicated Binding slot, following any grant:name selector to its JSON policy; --agent preserves session requirements',
       PROJECT_AGENT_OVERRIDE_UNUSED:
         '--agent selects unpinned ACP grants, or affirms a matching pinned client without changing it. Use the pinned client or omit --agent',
-      PROJECT_AGENT_SELECTION_REQUIRED:
-        'an unpinned ACP grant needs an operator choice. Review interactively or specify --agent codex, --agent claude,',
+      PROJECT_AGENT_SELECTION_REQUIRED: `an unpinned ACP grant needs an operator choice. Review interactively, specify --agent codex or --agent claude, or set ${PRIVATE_AGENT_PREFERENCE_ENV}`,
       ...EVALUATOR_HINTS,
       AUTHORING_STALE:
         'run jig review --generate-contracts to refresh the authored contract before review',
@@ -4119,26 +4094,42 @@ export function privateCliRunFailure(
       !Array.isArray(details.availability)
         ? (details.availability as Record<string, JsonValue>)
         : {}
-    const cause =
-      availability.cause &&
-      typeof availability.cause === 'object' &&
-      !Array.isArray(availability.cause)
-        ? (availability.cause as Record<string, JsonValue>)
-        : {}
-    const diagnostic = typeof cause.diagnostic === 'string' ? cause.diagnostic : ''
-    const blocked =
-      cause.target && typeof cause.target === 'object' && !Array.isArray(cause.target)
-        ? (cause.target as Record<string, JsonValue>)
-        : {}
-    const child =
-      blocked.kind === 'binding' && typeof blocked.id === 'string'
-        ? `binding:${blocked.id}`
-        : blocked.kind === 'flow' && typeof blocked.path === 'string'
-          ? flowSelector(blocked.path)
-          : undefined
+    const causes = Array.isArray(availability.causes) ? availability.causes : []
+    const reasons = causes.slice(0, 16).flatMap((value) => {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) return []
+      const cause = value as Readonly<Record<string, JsonValue>>
+      const diagnostic = typeof cause.diagnostic === 'string' ? cause.diagnostic : ''
+      if (typeof cause.slot !== 'string') return []
+      const slot = asciiJsonString(cause.slot)
+      if (Object.hasOwn(ACP_SETUP_CAUSES, diagnostic))
+        return [`Slot ${slot}: ${ACP_SETUP_CAUSES[diagnostic]}\n${ACP_SETUP_HINTS[diagnostic]}`]
+      const blocked =
+        cause.target && typeof cause.target === 'object' && !Array.isArray(cause.target)
+          ? (cause.target as Record<string, JsonValue>)
+          : {}
+      const child =
+        blocked.kind === 'binding' && typeof blocked.id === 'string'
+          ? `binding:${blocked.id}`
+          : blocked.kind === 'flow' && typeof blocked.path === 'string'
+            ? flowSelector(blocked.path)
+            : undefined
+      return child === undefined
+        ? []
+        : [
+            `Required target ${asciiJsonString(child)} at slot ${slot} is unavailable. Inspect its retained cause:\n\n  $ jig inspect ${shellWord(child)}`,
+          ]
+    })
+    if (causes.length > 16)
+      reasons.push(`Inspect the target to see ${causes.length - 16} more retained causes.`)
     return renderDiagnostic(
       'RUN_TARGET_UNAVAILABLE',
-      `This target was approved as unavailable. No Flow was started.${ACP_SETUP_CAUSES[diagnostic] ? `\nCause: ${ACP_SETUP_CAUSES[diagnostic]}\n\n${ACP_SETUP_HINTS[diagnostic]}` : child ? `\nRequired target ${asciiJsonString(child)} is unavailable. Inspect its retained cause:\n\n  $ jig inspect ${shellWord(child)}` : '\nRequired execution support was unavailable during review.'}\n\nAfter correcting the reported setup or selected grant, review again:\n\n  $ jig review`,
+      [
+        'This target was approved as unavailable. No Flow was started.',
+        ...(reasons.length === 0
+          ? ['Required execution support was unavailable during review.']
+          : reasons),
+        'After correcting the reported setup or selected grant, review again:\n\n  $ jig review',
+      ].join('\n\n'),
       'Target unavailable',
     )
   }

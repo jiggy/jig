@@ -30,23 +30,20 @@ defineBinding({
 ```
 
 Omitting `client` is the default and delegates the choice to the operator.
-Interactive review asks for an Agent when a selected ACP slot is unpinned.
-Noninteractive review requires `--agent codex|claude`. A common
-`maxTurns` bound is allowed.
+An unpinned ACP slot uses the operator's review choice.
+Interactive review prompts when neither `--agent` nor `JIG_AGENT_PREFERENCE` supplies a client.
+Noninteractive review needs one of these settings for unpinned slots.
+An ACP grant can still specify `maxTurns`.
 
-Model, authentication profile
-and native retention require an explicit client. Explicit `client: 'codex' | 'claude'`
-pins an Agent for a specialized method and is never overridden by `--agent`.
-The admitted lock contains only concrete clients and Run never substitutes one.
+Model, authentication profile and native retention require an explicit client.
+An explicit client pin takes precedence over operator defaults.
+The admitted lock contains concrete clients, which Runs use without substitution.
 
-The host qualifies that exact client using operator configuration captured
-before project loading. Review identifies the recipient, client, model,
-authentication mode and executable. The explicit review-only `--agent` operand
-constructs an effective client only for unpinned ACP policies under
-[project policy](project-policy.md#review-client-selection), with source and
-argument origin visible. No ambient global Agent selection, guessed slot name
-or Flow-authored environment creates this authority. Changed runtime
-identity requires renewed review. Launch still revalidates its artifacts.
+The host qualifies the exact client using operator configuration captured before project loading.
+Review identifies the recipient and effective client.
+Ready targets also show the model, authentication mode and executable.
+[Project policy](project-policy.md#review-client-selection) defines selection precedence and approval.
+Changed runtime identity requires renewed review. Launch revalidates its artifacts.
 
 An optional grant `model` selects the model for this recipient, overriding the
 matching operator model variable without changing authentication mode, endpoint,
@@ -626,11 +623,9 @@ The native Codex Responses base URL must use HTTPS without URL credentials,
 a query or a fragment. Endpoint selection does not disable TLS certificate
 verification.
 
-If the selected client, executable support, credential, or model is missing or
-invalid, SDK qualification records that native-grant target as unavailable.
-CLI review refuses the complete project when an observed prerequisite fails for a selected native client.
-This refusal applies even when other targets are ready. A known setup
-failure uses `PROJECT_ACP_<CLIENT>_<STAGE>`, with client `CODEX` or `CLAUDE`.
+If a selected client fails a known setup prerequisite, CLI review and SDK planning mark its target unavailable.
+Independent ready targets can run after normal approval of the complete generation.
+A known setup cause uses `PROJECT_ACP_<CLIENT>_<STAGE>`, with client `CODEX` or `CLAUDE`.
 
 Stages distinguish executable discovery, installation, and Codex sandbox support.
 They also distinguish subscription login, API configuration, and missing model selection.

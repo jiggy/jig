@@ -3,7 +3,7 @@ import type { JsonValue } from '../json.js'
 import type { RunTargetIdentity } from '../project/package-project.js'
 import type { PrivateActivationRequest } from '../project/package-resolution.js'
 import { normalizeProjectPath } from '../project/paths.js'
-import { ACP_SETUP_CAUSES, acpSetupCode } from './acp-setup-diagnostics.js'
+import { isExpectedAcpSetupCode } from './acp-setup-diagnostics.js'
 import { privateDomainDigest } from './identity.js'
 
 export type PrivateRuntimeReadinessCause =
@@ -20,14 +20,12 @@ export interface PrivateResourceQualificationTarget {
   readonly disposition: {
     readonly state: string
     readonly code?: string
-    readonly cause?: PrivateRuntimeReadinessCause
+    readonly causes?: readonly PrivateRuntimeReadinessCause[]
     readonly evidenceDigests?: readonly string[]
   }
 }
 
-export function normalizePrivateRuntimeReadinessCause(
-  value: unknown,
-): PrivateRuntimeReadinessCause {
+function normalizePrivateRuntimeReadinessCause(value: unknown): PrivateRuntimeReadinessCause {
   const v = record(value)
   if (
     typeof v.slot !== 'string' ||
@@ -40,12 +38,7 @@ export function normalizePrivateRuntimeReadinessCause(
     if (
       !['codex', 'claude'].includes(v.client as string) ||
       typeof v.diagnostic !== 'string' ||
-      !Object.hasOwn(ACP_SETUP_CAUSES, v.diagnostic) ||
-      !['executable', 'model'].some(
-        (stage) =>
-          acpSetupCode(v.client as 'codex' | 'claude', stage as 'executable' | 'model') ===
-          v.diagnostic,
-      )
+      !isExpectedAcpSetupCode(v.client as 'codex' | 'claude', v.diagnostic)
     )
       throw new TypeError('invalid readiness ACP diagnostic')
     return Object.freeze({
@@ -80,39 +73,60 @@ export function normalizePrivateRuntimeReadinessCause(
   throw new TypeError('invalid runtime readiness cause')
 }
 
+/** One cause per exact selected slot, in canonical slot order. */
+export function normalizePrivateRuntimeReadinessCauses(
+  values: readonly unknown[],
+): readonly PrivateRuntimeReadinessCause[] {
+  if (values.length === 0) throw new TypeError('readiness causes must name at least one slot')
+  let previousSlot = ''
+  return Object.freeze(
+    values.map((value) => {
+      const cause = normalizePrivateRuntimeReadinessCause(value)
+      if (previousSlot >= cause.slot)
+        throw new TypeError('readiness causes must name distinct slots in canonical order')
+      previousSlot = cause.slot
+      return cause
+    }),
+  )
+}
+
 export function privateResourceFailureEvidence(
   request: PrivateActivationRequest,
-  cause: PrivateRuntimeReadinessCause,
-  child?: PrivateResourceQualificationTarget,
+  causes: readonly PrivateRuntimeReadinessCause[],
+  childFor: (target: RunTargetIdentity) => PrivateResourceQualificationTarget | undefined,
 ): string {
-  const route = request.slots[cause.slot]
-  if (cause.kind === 'acp') {
+  const evidence = causes.map((cause) => {
+    const route = request.slots[cause.slot]
+    if (cause.kind === 'acp') {
+      if (
+        route?.kind !== 'native' ||
+        route.native !== 'finite-acp' ||
+        route.grant?.kind !== 'acp' ||
+        route.grant.client !== cause.client
+      )
+        throw new TypeError('readiness cause does not match ACP route')
+      return { cause, grant: route.grant }
+    }
+    const child = childFor(cause.target)
     if (
-      route?.kind !== 'native' ||
-      route.native !== 'finite-acp' ||
-      route.grant?.kind !== 'acp' ||
-      route.grant.client !== cause.client
+      route?.kind !== 'flow' ||
+      targetKey(route.target) !== targetKey(cause.target) ||
+      child === undefined ||
+      targetKey(child.request.target) !== targetKey(cause.target) ||
+      child.disposition.state !== 'unavailable' ||
+      child.disposition.code !== 'RUNTIME_UNAVAILABLE' ||
+      child.disposition.causes === undefined
     )
-      throw new TypeError('readiness cause does not match ACP route')
-    return privateDomainDigest('JIG-ACP-Qualification/1', {
-      request: request.digest,
+      throw new TypeError('readiness cause does not match unavailable dependency')
+    return {
       cause,
-      grant: route.grant,
-    } as unknown as JsonValue)
-  }
-  if (
-    route?.kind !== 'flow' ||
-    targetKey(route.target) !== targetKey(cause.target) ||
-    child === undefined ||
-    targetKey(child.request.target) !== targetKey(cause.target) ||
-    child.disposition.state !== 'unavailable'
-  )
-    throw new TypeError('readiness cause does not match unavailable dependency')
-  return privateDomainDigest('JIG-Resource-Dependency-Qualification/1', {
+      childRequest: child.request.digest,
+      childEvidence: child.disposition.evidenceDigests,
+    }
+  })
+  return privateDomainDigest('JIG-Resource-Qualification/1', {
     request: request.digest,
-    cause,
-    childRequest: child.request.digest,
-    childDisposition: child.disposition,
+    evidence,
   } as unknown as JsonValue)
 }
 
@@ -121,58 +135,37 @@ export function assertPrivateResourceQualification(
   targets: readonly PrivateResourceQualificationTarget[],
 ): void {
   const byTarget = new Map(targets.map((target) => [targetKey(target.request.target), target]))
-  for (const target of targets) {
-    if (target.disposition.state === 'ready' || target.disposition.state === 'planned') {
-      for (const route of Object.values(target.request.slots))
-        if (
-          route.kind === 'flow' &&
-          byTarget.get(targetKey(route.target))?.disposition.state === 'unavailable'
-        )
-          throw new TypeError('ready target selects an unavailable dependency')
-    }
-    if (
-      target.disposition.cause !== undefined &&
-      (target.disposition.state !== 'unavailable' ||
-        target.disposition.code !== 'RUNTIME_UNAVAILABLE')
-    )
-      throw new TypeError('only runtime refusal may retain a readiness cause')
-    if (
-      target.disposition.state !== 'unavailable' ||
-      target.disposition.code !== 'RUNTIME_UNAVAILABLE'
-    )
+  const childFor = (target: RunTargetIdentity) => byTarget.get(targetKey(target))
+  for (const { request, disposition } of targets) {
+    const childCauses = Object.entries(request.slots).flatMap(([slot, route]) => {
+      if (route.kind !== 'flow') return []
+      const child = childFor(route.target)?.disposition
+      if (child?.state !== 'unavailable') return []
+      if (disposition.state === 'ready' || disposition.state === 'planned')
+        throw new TypeError('ready target selects an unavailable dependency')
+      return child.code === 'RUNTIME_UNAVAILABLE' && child.causes !== undefined ? [slot] : []
+    })
+    if (disposition.state !== 'unavailable' || disposition.code !== 'RUNTIME_UNAVAILABLE') {
+      if (disposition.causes !== undefined)
+        throw new TypeError('only runtime refusal may retain readiness causes')
       continue
-    if (target.disposition.cause === undefined) {
+    }
+    if (disposition.causes === undefined) {
       if (
-        Object.values(target.request.slots).some(
+        childCauses.length > 0 ||
+        Object.values(request.slots).some(
           (route) => route.kind === 'native' && route.native === 'finite-acp',
         )
       )
-        throw new TypeError('ACP runtime refusal requires a closed readiness cause')
-      if (
-        Object.values(target.request.slots).some((route) => {
-          if (route.kind !== 'flow') return false
-          const child = byTarget.get(targetKey(route.target))?.disposition
-          return (
-            child?.state === 'unavailable' &&
-            child.code === 'RUNTIME_UNAVAILABLE' &&
-            child.cause !== undefined
-          )
-        })
-      )
-        throw new TypeError('dependent runtime refusal requires a closed readiness cause')
+        throw new TypeError('ACP runtime refusal requires closed readiness causes')
       continue // Other unavailable runtime profiles retain their own digest-only evidence.
     }
-    const cause = normalizePrivateRuntimeReadinessCause(target.disposition.cause)
-    const expected = privateResourceFailureEvidence(
-      target.request,
-      cause,
-      cause.kind === 'dependency' ? byTarget.get(targetKey(cause.target)) : undefined,
-    )
-    if (
-      target.disposition.evidenceDigests?.length !== 1 ||
-      target.disposition.evidenceDigests[0] !== expected
-    )
-      throw new TypeError('runtime readiness evidence does not match retained cause')
+    const causes = normalizePrivateRuntimeReadinessCauses(disposition.causes)
+    if (childCauses.some((slot) => !causes.some((cause) => cause.slot === slot)))
+      throw new TypeError('runtime refusal omitted an unavailable dependency')
+    const expected = privateResourceFailureEvidence(request, causes, childFor)
+    if (disposition.evidenceDigests?.length !== 1 || disposition.evidenceDigests[0] !== expected)
+      throw new TypeError('runtime readiness evidence does not match retained causes')
   }
 }
 function targetKey(target: RunTargetIdentity): string {

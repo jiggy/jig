@@ -573,6 +573,10 @@ Its registry dependencies are ordinary exact-version test inputs, not provider c
 validation, metadata mismatch, link refusal and decoded preparation limits.
 These cases do not qualify native collector transfer, fencing or cleanup.
 
+`host/cli-review-setup.test.ts` checks partial availability, one exact approval,
+noninteractive authority approval, running an independent target, and revoking
+an operator Agent preference without contacting a model.
+
 `portable/bun-direct-run.test.ts` verifies ACP readiness for compatible, identical
 and conflicting installed file projections once the exact client is selected.
 

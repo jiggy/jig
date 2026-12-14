@@ -1,8 +1,9 @@
 import { asciiJsonString } from './cli-usage.js'
 import { ACP_SETUP_CAUSES, ACP_SETUP_HINTS } from './internal/acp-setup-diagnostics.js'
-import type {
-  PrivateAgentReadinessIssue,
-  PrivateAgentReadinessReport,
+import {
+  PRIVATE_AGENT_PREFERENCE_ENV,
+  type PrivateAgentReadinessIssue,
+  type PrivateAgentReadinessReport,
 } from './internal/review-agent-setup.js'
 import type { NativeAcpClient } from './project/grants.js'
 
@@ -25,17 +26,18 @@ export function renderReviewAgentSetup(
   const issueLimit = options.details ? report.issues.length : 3
   const recipientLimit = options.details ? Number.POSITIVE_INFINITY : 3
   const candidates = [...report.issues]
+  const primary = report.primaryIssue
   if (
-    report.primaryIssue !== undefined &&
+    primary !== undefined &&
     !candidates.some(
       (issue) =>
-        issue.location.path === report.primaryIssue!.location.path &&
-        issue.declaration === report.primaryIssue!.declaration &&
-        issue.slot === report.primaryIssue!.slot &&
-        issue.code === report.primaryIssue!.code,
+        issue.location.path === primary.location.path &&
+        issue.declaration === primary.declaration &&
+        issue.slot === primary.slot &&
+        issue.code === primary.code,
     )
   )
-    candidates.unshift(report.primaryIssue)
+    candidates.unshift(primary)
   const rendered: string[] = []
   let omittedGroups = report.omittedPolicyGroups
   let bytes = 0
@@ -90,21 +92,15 @@ export function renderReviewAgentSetup(
       : [
           `  ${report.uncheckedResources} remaining selected ACP check${report.uncheckedResources === 1 ? ' was' : 's were'} not completed.`,
         ]),
-    ...(options.details || report.uncheckedResources > 0
-      ? [
-          '  Qualification stops at the first failing ACP slot per target. A later review can expose another prerequisite.',
-        ]
-      : []),
     ...(options.details
       ? ['  Details show retained observed facts; no additional checks were performed.']
       : omittedGroups > 0 || candidates.some((issue) => issue.recipients.length > recipientLimit)
         ? ['  Use --details with the same review options to show more retained observed facts.']
         : []),
   ]
-  if (options.details)
-    return `Review could not finish\n\n${rendered.length === 0 ? '  A selected Agent prerequisite is unavailable. Its detailed source context was not retained.\n' : rendered.join('\n')}\n  After correcting the selected installation or policy, review again:\n\n  $ ${options.retryCommand}\n\n${limits.length === 0 ? '' : `${limits.join('\n')}\n\n`}  Locations refer to captured source; the next review checks your edits afresh.\n  This prerequisite stops project review, including code-only entrypoints.\n  No new approval was recorded. Any existing approval remains unchanged.\n  No Flow or model call started.\n`
-  const fallback = `  A selected Agent prerequisite is unavailable.\n\n  Next step\n    $ ${options.retryCommand}\n`
-  return `Review could not finish\n\n${rendered.length === 0 ? fallback : rendered.join('\n')}\n${limits.length === 0 ? '' : `${limits.join('\n')}\n\n`}  No new approval. Previous approval unchanged. No Flow or model call started.\n  Setup details: add --details to your review command.\n`
+  const fallback =
+    '  A selected Agent prerequisite is unavailable. See the target availability in the review.\n'
+  return `Agent setup for unavailable targets\n\n${rendered.length === 0 ? fallback : rendered.join('\n')}\n${limits.length === 0 ? '' : `${limits.join('\n')}\n\n`}  Correct the selected prerequisite and review again to enable affected targets.\n\n  $ ${options.retryCommand}\n\n`
 }
 
 function renderCompactIssue(
@@ -144,7 +140,7 @@ function renderCompactIssue(
   ]
   if (issue.override !== undefined)
     lines.push(
-      `  Client: ${asciiJsonString(issue.client)} from --agent ${issue.override}; source: ${asciiJsonString(issue.sourceClient)}.`,
+      `  Client: ${asciiJsonString(issue.client)} from ${issue.usedPreference ? `${PRIVATE_AGENT_PREFERENCE_ENV}=${issue.override}` : `--agent ${issue.override}`}; source: ${asciiJsonString(issue.sourceClient)}.`,
     )
   // Inline source already identifies its Binding. Shared policies need their recipients too.
   let omitted = issue.omittedRecipients
@@ -164,7 +160,7 @@ function renderCompactIssue(
     lines.push(
       `  ${omitted} known direct recipient${omitted === 1 ? ' is' : 's are'} omitted from this view.`,
     )
-  lines.push('', '  Next step', `    ${repair}`, `    $ ${options.retryCommand}`)
+  lines.push('', '  Next step', `    ${repair}`)
   if (executable) {
     if (issue.policy.authProfile !== undefined)
       lines.push(
@@ -208,22 +204,27 @@ export function renderReviewAgentSelections(
   report: PrivateAgentReadinessReport | undefined,
   options: {
     readonly agent?: NativeAcpClient
-    readonly previousAgent?: NativeAcpClient
     readonly details: boolean
   },
 ): string {
-  if (report === undefined || (options.agent === undefined && options.previousAgent === undefined))
-    return ''
+  if (report === undefined) return ''
+  const { agent } = options
+  const { preference } = report
+  if (agent === undefined && preference === undefined) return ''
+  const selection =
+    agent !== undefined
+      ? `  ${CLIENT_NAMES[agent]} is selected for this review. A one-review selection takes precedence over ${PRIVATE_AGENT_PREFERENCE_ENV}.`
+      : undefined
   const lines = [
     'ACP runtimes selected',
     '',
-    ...(options.agent === undefined
-      ? [
-          `  The previous approval used --agent ${options.previousAgent}. This review uses the clients in captured source; the earlier flag is not reused.`,
-        ]
+    ...(selection === undefined ? [] : [selection]),
+    ...(agent !== undefined || preference === undefined
+      ? []
       : [
-          `  ${CLIENT_NAMES[options.agent]} is selected for unpinned ACP policies in this review. Explicit client pins are unchanged.`,
-          '  This selection leaves source unchanged. HTTP-backed Agents and Flow routes are unaffected.',
+          report.usedPreference
+            ? `  ${CLIENT_NAMES[preference]} is selected for unpinned ACP policies from ${PRIVATE_AGENT_PREFERENCE_ENV}.`
+            : `  ${PRIVATE_AGENT_PREFERENCE_ENV} selects ${CLIENT_NAMES[preference]} for future reviews with unpinned ACP policies.`,
         ]),
     '  Captured source and effective clients:',
   ]
@@ -255,14 +256,8 @@ export function renderReviewAgentSelections(
   if (shown === 0 && omitted === 0) lines.push('  No selected ACP recipient facts were retained.')
   lines.push(
     '',
-    ...(options.agent === undefined
-      ? [
-          '  Approving this review approves its complete captured code and source-derived client policy together. A failed or declined review retains the earlier approved code and client.',
-        ]
-      : [
-          `  A later review requires a new Agent choice. Supply --agent ${options.agent} or select interactively.`,
-          '  Only unpinned ACP clients use the review choice. Explicit pins remain unchanged.',
-        ]),
+    `  Set ${PRIVATE_AGENT_PREFERENCE_ENV}=codex or claude in your operator environment to remember a choice. Unset it to clear the preference.`,
+    '  Only unpinned ACP clients use this choice. Explicit pins remain unchanged.',
     '  Client selection does not grant execution or dependency-network permission; normal exact approval still applies.',
     '',
   )
@@ -290,7 +285,7 @@ function renderIssue(
     ...(issue.override === undefined
       ? [`  Selected client: ${asciiJsonString(issue.client)}.`]
       : [
-          `  Source client: ${asciiJsonString(issue.sourceClient)}; effective client: ${asciiJsonString(issue.client)} from --agent ${issue.override}.`,
+          `  Source client: ${asciiJsonString(issue.sourceClient)}; effective client: ${asciiJsonString(issue.client)} from ${issue.usedPreference ? `${PRIVATE_AGENT_PREFERENCE_ENV}=${issue.override}` : `--agent ${issue.override}`}.`,
         ]),
     ...(issue.policy.authProfile === undefined
       ? []
@@ -340,7 +335,7 @@ function renderIssue(
           ? `change the source client value from ${asciiJsonString(issue.sourceClient)} to ${asciiJsonString(client)}`
           : `inspect the selected ${issue.source === 'named' ? 'JSON policy' : 'Binding slot expression'} and change its ACP client to ${asciiJsonString(client)}`
       lines.push(
-        `  To use ${CLIENT_NAMES[client]}, ${issue.sourceClient === 'default' ? `select --agent ${client} during review` : action}${issue.override === undefined ? '.' : '; replace or omit the current --agent option too.'}`,
+        `  To use ${CLIENT_NAMES[client]}, ${issue.sourceClient === 'default' ? `select --agent ${client} during review` : action}${issue.override === undefined || issue.usedPreference ? '.' : '; replace or omit the current --agent option too.'}`,
       )
     }
     if (
@@ -351,7 +346,7 @@ function renderIssue(
       issue.policy.retainSessions !== true
     )
       lines.push(
-        `  To try another client without editing source, ${issue.override === undefined ? 'add' : 'replace the current option with'} ${alternatives.map((client) => `--agent ${client}`).join(' or ')} on the retry below.`,
+        `  To try another client without editing source, ${issue.override === undefined || issue.usedPreference ? 'add' : 'replace the current option with'} ${alternatives.map((client) => `--agent ${client}`).join(' or ')} on the retry below.`,
         '  Only unpinned ACP grants follow this selection. Explicit clients, profiles, models and session retention remain fixed.',
       )
     if (issue.policy.authProfile !== undefined)

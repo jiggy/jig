@@ -122,6 +122,11 @@ execution evidence.
 
 ## Work Guidance
 
+- CLI review and SDK planning share per-target Agent availability. Project
+  policy owns precedence and retained evidence. CLI experience owns selected
+  setup diagnostics and approval presentation. An operator preference affects
+  unpinned slots in future reviews and adds no launch authority.
+
 - CLI syntax themes and shell selection belong in `cli-experience.md`. Keep
   heading emphasis at least as strong as subordinate details, including expanded
   unavailable-client setup instructions. Keep token styling separate from exact

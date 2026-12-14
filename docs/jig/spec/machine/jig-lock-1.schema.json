@@ -6,7 +6,7 @@
   "properties": {
     "agentOverride": {
       "enum": ["codex", "claude"],
-      "description": "Operator-selected native client for unpinned source grants only. At least one effective ACP policy must use this client. Explicitly pinned clients may differ. The choice never becomes an implicit future-review default or Run-time overlay."
+      "description": "Operator choice used during review for unpinned ACP grants or to affirm matching source pins. At least one effective ACP policy must use this client. Explicitly pinned clients may differ. The choice never becomes an implicit future-review default or Run-time overlay."
     },
     "packages": {
       "type": "object",

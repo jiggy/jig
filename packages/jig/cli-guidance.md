@@ -150,28 +150,28 @@ All selected domain requirements still apply.
   project-state recovery separately. Capturing configuration does not verify a
   native client. Only targets selecting an ACP grant trigger that verification.
 
-  SDK expected trusted setup refusals retain unavailable exact targets and their
-  selected dependents. Unrelated targets keep their own readiness.
-  Show an explicit reasoning effort in the ACP selection during review.
-  Confirmation by the client occurs during execution, before prompt forwarding.
+  CLI and SDK planning both retain one generation with per-target qualification.
+  Expected setup refusals affect the selected slots and their exact dependents.
+  Report all observed failures, with bounded setup detail and visible omissions.
+  Show target and default availability before ordinary approval.
+  Keep arbitrary integrity, I/O, cancellation and cleanup faults fatal.
 
-  CLI review stops any observed typed selected ACP prerequisite before avoidable
-  target execution preparation, unchanged success or apply. Its readiness
-  callback throws one fixed private typed refusal. Only that exact marker
-  receives setup rendering. Arbitrary integrity, I/O, cancellation and cleanup
-  faults retain their own failure, never classification from display codes or
-  truncated issue rows. Inspection discloses retained availability separately
-  from environment freshness. Chooser selects ready routes only.
+  Inspection discloses retained availability separately from environment freshness.
+  Chooser selects ready routes only.
 
-  Ordinary Agent setup errors show a short cause, captured location and copyable
-  recovery commands. Keep source provenance, full installation rules and manual
-  policy edits under `--details`. Build alternative commands from parsed review
-  arguments, preserving project quoting and explicit permissions. Never replace
-  client-like text inside a quoted project path.
+  Show an explicit reasoning effort during review. The client confirms it
+  during execution before prompt forwarding. Label a client chosen through
+  `JIG_AGENT_PREFERENCE`, and explain how to clear it. An explicit `--agent`
+  takes precedence for one review. Never infer a future preference from the lock.
 
-  Style the failure heading red, the missing prerequisite amber and recovery
-  headings prominently. Use ordinary command syntax colours and secondary
-  location/code text. Colour-free output retains every fact and command.
+  Show a short cause, captured location and copyable recovery commands.
+  Keep source provenance, full installation rules and manual policy edits under
+  `--details`. Build alternative commands from parsed review arguments and preserve
+  project quoting and explicit permissions.
+
+  Style the setup heading red and the missing prerequisite amber. Use ordinary
+  command syntax colours and secondary location and code text.
+  Colour-free output retains every fact and command.
 
   Installing a client requires renewed review before an unavailable retained
   route can run. Review also separates source capture, per-package dependency
@@ -793,11 +793,10 @@ Design approval qualifies neither installed behavior nor newcomer usability.
 setup facts, shared recipients, preserved policy, honest captured locations and
 authoritative refusal despite report omission.
 
-CLI checks refusal before avoidable target execution preparation, unchanged
-success and apply, with prior approval/source preserved. Linking/capture and
-lock tests cover the explicit review operand, unpinned-only selection, mixed
-pinned clients, exact identity and retained origin. Ordinary authority, generation and cleanup checks
-remain independent. `inspect --result` bypasses project/environment acquisition
+Installed CLI checks cover partial approval, independent ready execution, and
+noninteractive Agent selection with a revocable preference. Linking and lock
+tests cover unpinned selection, mixed pins, and exact identity.
+Ordinary authority, generation and cleanup checks remain independent. `inspect --result` bypasses project/environment acquisition
 and reads only the selected descriptor-confined packet. Its fixed views label
 all evidence recorded, never reconstruct live views or authority, and preserve
 exact decoded JSON. Qualify partial file capture, framing/byte/path limits, link

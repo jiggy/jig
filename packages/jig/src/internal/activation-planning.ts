@@ -4,7 +4,7 @@ import type { RunTargetIdentity } from '../project/package-project.js'
 import { normalizeProjectPath } from '../project/paths.js'
 import { privateDomainDigest } from './identity.js'
 import {
-  normalizePrivateRuntimeReadinessCause,
+  normalizePrivateRuntimeReadinessCauses,
   type PrivateRuntimeReadinessCause,
 } from './resource-qualification-evidence.js'
 
@@ -61,7 +61,7 @@ export type PrivateActivationPlanningDisposition =
   | {
       readonly state: 'unavailable'
       readonly code: PrivateActivationUnavailableCode
-      readonly cause?: PrivateRuntimeReadinessCause
+      readonly causes?: readonly PrivateRuntimeReadinessCause[]
       readonly evidenceDigests: readonly string[]
     }
 
@@ -76,7 +76,7 @@ export interface PrivateActivationPlanningEntryInput {
     | {
         readonly state: 'unavailable'
         readonly code: PrivateActivationUnavailableCode
-        readonly cause?: PrivateRuntimeReadinessCause
+        readonly causes?: readonly PrivateRuntimeReadinessCause[]
         readonly evidenceDigests: readonly string[]
       }
 }
@@ -256,8 +256,8 @@ function normalizeEntry(input: unknown, index: number): PrivateActivationPlannin
         'state',
         'code',
         'evidenceDigests',
-        ...(Object.hasOwn(requirePlainRecord(root.disposition, 'activation disposition'), 'cause')
-          ? ['cause']
+        ...(Object.hasOwn(requirePlainRecord(root.disposition, 'activation disposition'), 'causes')
+          ? ['causes']
           : []),
       ],
       `activation disposition ${targetKey(target)}`,
@@ -265,8 +265,8 @@ function normalizeEntry(input: unknown, index: number): PrivateActivationPlannin
     if (!isUnavailableCode(value.code)) {
       throw new TypeError(`invalid activation unavailability code for ${targetKey(target)}`)
     }
-    if (Object.hasOwn(value, 'cause') && value.code !== 'RUNTIME_UNAVAILABLE')
-      throw new TypeError('only runtime refusal may retain a readiness cause')
+    if (Object.hasOwn(value, 'causes') && value.code !== 'RUNTIME_UNAVAILABLE')
+      throw new TypeError('only runtime refusal may retain readiness causes')
     const rawEvidence = readBoundedArray(
       value.evidenceDigests,
       MAX_EVIDENCE_PER_ENTRY,
@@ -286,8 +286,12 @@ function normalizeEntry(input: unknown, index: number): PrivateActivationPlannin
     disposition = Object.freeze({
       state: 'unavailable' as const,
       code: value.code,
-      ...(Object.hasOwn(value, 'cause')
-        ? { cause: normalizePrivateRuntimeReadinessCause(value.cause) }
+      ...(Object.hasOwn(value, 'causes')
+        ? {
+            causes: normalizePrivateRuntimeReadinessCauses(
+              readBoundedArray(value.causes, 256, 'readiness causes'),
+            ),
+          }
         : {}),
       evidenceDigests: Object.freeze(evidenceDigests),
     })

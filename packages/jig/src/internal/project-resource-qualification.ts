@@ -22,12 +22,12 @@ import type {
   PrivateAgentReviewSelection,
 } from './review-agent-setup.js'
 
-const rejectedExecutableOverrides = new WeakSet<PrivateRuntimeReadinessFailure>()
+const rejectedExecutableOverrides = new WeakSet<PrivateRuntimeReadinessCause>()
 
 export interface PrivateRuntimeReadinessFailure {
   readonly state: 'unavailable'
   readonly code: 'RUNTIME_UNAVAILABLE'
-  readonly cause: PrivateRuntimeReadinessCause
+  readonly causes: readonly PrivateRuntimeReadinessCause[]
   readonly evidenceDigests: readonly string[]
 }
 /** Qualify selected resources once, then propagate only through exact captured edges. */
@@ -43,73 +43,81 @@ export async function qualifyPrivateProjectAcpResources(input: {
   const byTarget = new Map(
     input.requests.map((request) => [privateActivationTargetKey(request.target), request]),
   )
+  const direct = new Map<string, PrivateRuntimeReadinessCause[]>()
   for (const request of input.requests) {
     input.signal.throwIfAborted()
     const key = privateActivationTargetKey(request.target)
     if (input.featureFailures.has(key)) continue
+    const causes: PrivateRuntimeReadinessCause[] = []
     try {
-      await selectPrivateAcpResources(input.resources, request.slots, input.installedSupport)
+      await selectPrivateAcpResources(
+        input.resources,
+        request.slots,
+        input.installedSupport,
+        (error) => {
+          input.signal.throwIfAborted()
+          const route = request.slots[error.slot]
+          if (
+            route?.kind !== 'native' ||
+            route.native !== 'finite-acp' ||
+            route.grant?.kind !== 'acp' ||
+            route.grant.client === undefined
+          )
+            throw new TypeError('selected ACP failure does not match an exact route')
+          const cause = Object.freeze({
+            kind: 'acp' as const,
+            slot: error.slot,
+            client: route.grant.client,
+            diagnostic: error.code,
+          })
+          if (error.overrideRejected) rejectedExecutableOverrides.add(cause)
+          causes.push(cause)
+        },
+      )
     } catch (error) {
       input.signal.throwIfAborted()
       if (!(error instanceof PrivateAcpResourceUnavailableError)) throw error
-      if (!error.expected)
-        unavailable(
-          error.code,
-          error.message,
-          input.declarationFor?.(request) ?? `${request.packagePath}/${request.entrypoint.path}`,
-          `/slots/${error.slot.replaceAll('~', '~0').replaceAll('/', '~1')}`,
-        )
-      const route = request.slots[error.slot]
-      if (
-        route?.kind !== 'native' ||
-        route.native !== 'finite-acp' ||
-        route.grant?.kind !== 'acp' ||
-        route.grant.client === undefined
+      unavailable(
+        error.code,
+        error.message,
+        input.declarationFor?.(request) ?? `${request.packagePath}/${request.entrypoint.path}`,
+        `/slots/${error.slot.replaceAll('~', '~0').replaceAll('/', '~1')}`,
       )
-        throw error
-      const cause = Object.freeze({
-        kind: 'acp' as const,
-        slot: error.slot,
-        client: route.grant.client,
-        diagnostic: error.code,
-      })
-      const failure = Object.freeze({
-        state: 'unavailable' as const,
-        code: 'RUNTIME_UNAVAILABLE' as const,
-        cause,
-        evidenceDigests: Object.freeze([privateResourceFailureEvidence(request, cause)]),
-      })
-      if (error.overrideRejected) rejectedExecutableOverrides.add(failure)
-      failures.set(key, failure)
     }
     input.signal.throwIfAborted()
+    direct.set(key, causes)
   }
   const visited = new Set<string>()
+  const childFor = (target: PrivateActivationRequest['target']) => {
+    const key = privateActivationTargetKey(target)
+    const request = byTarget.get(key)
+    if (!request) throw new TypeError('resource qualification target missing')
+    const disposition = visit(key)
+    return disposition === undefined ? undefined : { request, disposition }
+  }
   function visit(key: string): PrivateRuntimeReadinessFailure | undefined {
     if (visited.has(key)) return failures.get(key)
     visited.add(key)
     const request = byTarget.get(key)
     if (!request) throw new TypeError('resource qualification target missing')
     if (input.featureFailures.has(key)) return undefined
-    for (const [slot, route] of Object.entries(request.slots).sort(([a], [b]) =>
-      a < b ? -1 : a > b ? 1 : 0,
-    )) {
-      if (route.kind !== 'flow') continue
-      const dependency = visit(privateActivationTargetKey(route.target))
-      if (dependency === undefined || failures.has(key)) continue
-      const child = byTarget.get(privateActivationTargetKey(route.target))!
-      const cause = Object.freeze({ kind: 'dependency' as const, slot, target: route.target })
+    const observed = direct.get(key)
+    if (observed === undefined) throw new TypeError('resource qualification was not observed')
+    for (const [slot, route] of Object.entries(request.slots)) {
+      if (route.kind === 'flow' && childFor(route.target) !== undefined)
+        observed.push(Object.freeze({ kind: 'dependency', slot, target: route.target }))
+    }
+    if (observed.length > 0) {
+      observed.sort((a, b) => (a.slot < b.slot ? -1 : a.slot > b.slot ? 1 : 0))
+      const causes = Object.freeze(observed)
       failures.set(
         key,
         Object.freeze({
           state: 'unavailable',
           code: 'RUNTIME_UNAVAILABLE',
-          cause,
+          causes,
           evidenceDigests: Object.freeze([
-            privateResourceFailureEvidence(request, cause, {
-              request: child,
-              disposition: dependency,
-            }),
+            privateResourceFailureEvidence(request, causes, childFor),
           ]),
         }),
       )
@@ -132,6 +140,7 @@ export async function privateAgentReadinessReport(input: {
   readonly failures: ReadonlyMap<string, PrivateRuntimeReadinessFailure>
   readonly featureFailures: ReadonlyMap<string, string>
   readonly alternatives?: readonly NativeAcpClient[]
+  readonly preference?: NativeAcpClient | undefined
 }): Promise<PrivateAgentReadinessReport> {
   const { aggregate } = input
   const bindings = new Map(aggregate.bindings.map((binding) => [binding.id, binding]))
@@ -188,7 +197,6 @@ export async function privateAgentReadinessReport(input: {
   let uncheckedResources = 0
   for (const request of input.requests) {
     const key = privateActivationTargetKey(request.target)
-    const cause = input.failures.get(key)?.cause
     const acpSlots = Object.entries(request.slots)
       .filter(([, route]) => route.kind === 'native' && route.native === 'finite-acp')
       .map(([slot]) => slot)
@@ -213,69 +221,72 @@ export async function privateAgentReadinessReport(input: {
       )
     }
     if (input.featureFailures.has(key)) uncheckedResources += acpSlots.length
-    else if (cause?.kind === 'acp')
-      uncheckedResources += acpSlots.length - acpSlots.indexOf(cause.slot) - 1
-    if (cause?.kind !== 'acp') continue
-    observedIssues++
-    const route = request.slots[cause.slot]
-    if (route?.kind !== 'native' || route.native !== 'finite-acp' || route.grant?.kind !== 'acp')
-      throw new TypeError('observed ACP refusal has no selected policy')
-    const { bindingId, declaration, name, sourceClient, path, location } = sourceFor(
-      request,
-      cause.slot,
-      cause.client,
-    )
-    const recipients =
-      name === undefined
-        ? bindingId === undefined
-          ? []
-          : [Object.freeze({ binding: bindingId, declaration, slot: cause.slot })]
-        : (namedRecipients.get(name) ?? [])
-    // A shared named policy is one source selection; separate inline slots stay separate.
-    const groupKey = JSON.stringify([
-      name === undefined ? ['inline', declaration, cause.slot] : ['named', path, name],
-      cause.client,
-      cause.diagnostic,
-    ])
-    const existing = groups.get(groupKey)
-    if (existing !== undefined) {
-      existing.issue = Object.freeze({
-        ...existing.issue,
-        observedRefusals: existing.issue.observedRefusals + 1,
+    for (const cause of input.failures.get(key)?.causes ?? []) {
+      if (cause.kind !== 'acp') continue
+      observedIssues++
+      const route = request.slots[cause.slot]
+      if (route?.kind !== 'native' || route.native !== 'finite-acp' || route.grant?.kind !== 'acp')
+        throw new TypeError('observed ACP refusal has no selected policy')
+      const { bindingId, declaration, name, sourceClient, path, location } = sourceFor(
+        request,
+        cause.slot,
+        cause.client,
+      )
+      const recipients =
+        name === undefined
+          ? bindingId === undefined
+            ? []
+            : [Object.freeze({ binding: bindingId, declaration, slot: cause.slot })]
+          : (namedRecipients.get(name) ?? [])
+      // A shared named policy is one source selection; separate inline slots stay separate.
+      const groupKey = JSON.stringify([
+        name === undefined ? ['inline', declaration, cause.slot] : ['named', path, name],
+        cause.client,
+        cause.diagnostic,
+      ])
+      const existing = groups.get(groupKey)
+      if (existing !== undefined) {
+        existing.issue = Object.freeze({
+          ...existing.issue,
+          observedRefusals: existing.issue.observedRefusals + 1,
+        })
+        continue
+      }
+      groups.set(groupKey, {
+        issue: Object.freeze({
+          source: name === undefined ? ('inline' as const) : ('named' as const),
+          location,
+          declaration,
+          slot: cause.slot,
+          client: cause.client,
+          sourceClient,
+          ...(sourceClient !== 'default' || aggregate.agentOverride === undefined
+            ? {}
+            : {
+                override: aggregate.agentOverride,
+                ...(aggregate.usedAgentPreference ? { usedPreference: true as const } : {}),
+              }),
+          policy: Object.freeze({ ...route.grant }),
+          code: cause.diagnostic,
+          ...(rejectedExecutableOverrides.has(cause)
+            ? {
+                rejectedOverride: `${cause.client.toUpperCase()}_PATH` as
+                  | 'CODEX_PATH'
+                  | 'CLAUDE_PATH',
+              }
+            : {}),
+          recipients: Object.freeze([]),
+          omittedRecipients: recipients.length,
+          observedRefusals: 1,
+          alternatives: Object.freeze(
+            cause.diagnostic === `PROJECT_ACP_${cause.client.toUpperCase()}_EXECUTABLE`
+              ? [...new Set(input.alternatives ?? [])].filter((client) => client !== cause.client)
+              : [],
+          ),
+        }),
+        recipients,
       })
-      continue
     }
-    groups.set(groupKey, {
-      issue: Object.freeze({
-        source: name === undefined ? ('inline' as const) : ('named' as const),
-        location,
-        declaration,
-        slot: cause.slot,
-        client: cause.client,
-        sourceClient,
-        ...(sourceClient !== 'default' || aggregate.agentOverride === undefined
-          ? {}
-          : { override: aggregate.agentOverride }),
-        policy: Object.freeze({ ...route.grant }),
-        code: cause.diagnostic,
-        ...(rejectedExecutableOverrides.has(input.failures.get(key)!)
-          ? {
-              rejectedOverride: `${cause.client.toUpperCase()}_PATH` as
-                | 'CODEX_PATH'
-                | 'CLAUDE_PATH',
-            }
-          : {}),
-        recipients: Object.freeze([]),
-        omittedRecipients: recipients.length,
-        observedRefusals: 1,
-        alternatives: Object.freeze(
-          cause.diagnostic === `PROJECT_ACP_${cause.client.toUpperCase()}_EXECUTABLE`
-            ? [...new Set(input.alternatives ?? [])].filter((client) => client !== cause.client)
-            : [],
-        ),
-      }),
-      recipients,
-    })
   }
   // Reserve the primary fact before spending the bounded presentation budget on recipients.
   const primaryIssue = groups.values().next().value?.issue as PrivateAgentReadinessIssue | undefined
@@ -285,6 +296,8 @@ export async function privateAgentReadinessReport(input: {
       : parseProjectEntrypoint(aggregate.linked.entrypoint).target
   const base = {
     selectedAcpUnavailable: observedIssues > 0,
+    ...(input.preference === undefined ? {} : { preference: input.preference }),
+    ...(aggregate.usedAgentPreference ? { usedPreference: true as const } : {}),
     ...(primaryIssue === undefined ? {} : { primaryIssue }),
     observedIssues,
     observedPolicyGroups: groups.size,

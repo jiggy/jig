@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from 'bun:test'
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -19,6 +19,7 @@ import { privateBunExecutionArtifact } from '../../src/internal/bun-execution-la
 import { privateDomainDigest } from '../../src/internal/identity.js'
 import { openPrivateInstalledBunSupport } from '../../src/internal/installed-bun-support.js'
 import { resolvePrivateNativeAgentExecutable } from '../../src/internal/native-agent-executable.js'
+import { privateNativeAgentRuntimeInspector } from '../../src/internal/native-agent-runtime.js'
 import { openPrivateAcpResources } from '../../src/internal/private-acp-resources.js'
 import {
   FINITE_ACP_CONTRACT_DIGEST,
@@ -114,18 +115,18 @@ test('real missing native executable disables only exact selected dependents, in
   const failed = await qualify(requests, f)
   expect(failed.size).toBe(3)
   expect(failed.has('binding\0code')).toBeFalse()
-  expect(failed.get('binding\0agent')?.cause).toEqual({
+  expect(failed.get('binding\0agent')?.causes[0]).toEqual({
     kind: 'acp',
     slot: 'native',
     client: 'claude',
     diagnostic: 'PROJECT_ACP_CLAUDE_EXECUTABLE',
   })
-  expect(failed.get('binding\0mixed')?.cause).toEqual({
+  expect(failed.get('binding\0mixed')?.causes[0]).toEqual({
     kind: 'dependency',
     slot: 'interpreter',
     target: agent.target,
   })
-  expect(failed.get('binding\0root')?.cause).toEqual({
+  expect(failed.get('binding\0root')?.causes[0]).toEqual({
     kind: 'dependency',
     slot: 'worker',
     target: mixed.target,
@@ -156,12 +157,52 @@ test('real missing native executable disables only exact selected dependents, in
         },
       },
     ]),
-  ).toThrow('closed readiness cause')
+  ).toThrow('closed readiness causes')
   expect(() =>
     assertPrivateResourceQualification([
       { ...leaf, disposition: { ...leaf.disposition, evidenceDigests: [digest('forged')] } },
     ]),
   ).toThrow('retained cause')
+})
+
+test('independent selected slots and dependent edges are retained together', async () => {
+  const f = await fixture()
+  const child = request('child', native)
+  const parent = request('parent', {
+    first: { ...native.native!, grant: { kind: 'acp', client: 'codex' } },
+    second: native.native!,
+    helper: { kind: 'flow', target: child.target },
+  })
+  const failed = await qualify([parent, child], f)
+  expect(failed.get('binding\0parent')?.causes).toEqual([
+    { kind: 'acp', slot: 'first', client: 'codex', diagnostic: 'PROJECT_ACP_CODEX_EXECUTABLE' },
+    { kind: 'dependency', slot: 'helper', target: child.target },
+    { kind: 'acp', slot: 'second', client: 'claude', diagnostic: 'PROJECT_ACP_CLAUDE_EXECUTABLE' },
+  ])
+  const report = await privateAgentReadinessReport({
+    aggregate: {
+      bindings: [],
+      grants: {},
+      grantFiles: {},
+    } as unknown as PrivateRetainedPackageProject,
+    requests: [parent, child],
+    failures: failed,
+    featureFailures: new Map(),
+  })
+  expect(report.observedIssues).toBe(3)
+  expect(report.uncheckedResources).toBe(0)
+})
+
+test('verified native installation metadata can be shared until a selected path changes', async () => {
+  const { root, project, support } = await fixture()
+  const alias = join(root, 'selected')
+  await symlink(await realpath('/bin/sh'), alias)
+  const inspect = privateNativeAgentRuntimeInspector()
+  const first = await inspect(alias, project)
+  expect(await inspect(alias, project)).toBe(first)
+  await unlink(alias)
+  await symlink(support.executablePath, alias)
+  await expect(inspect(alias, project)).rejects.toThrow('changed')
 })
 
 test('constructor/display codes and arbitrary real wrapper failures never mint expected provenance', async () => {
@@ -188,7 +229,11 @@ test('constructor/display codes and arbitrary real wrapper failures never mint e
   ).rejects.toMatchObject({ code: 'PROJECT_ACP_CLAUDE_EXECUTABLE' })
   // Failure to locate the project is owner/input integrity, not an executable absence.
   try {
-    await resolvePrivateNativeAgentExecutable('claude', { PATH: '' }, join(f.root, 'absent-project'))
+    await resolvePrivateNativeAgentExecutable(
+      'claude',
+      { PATH: '' },
+      join(f.root, 'absent-project'),
+    )
   } catch (error) {
     expect(isExpectedAcpRefusal(error)).toBeFalse()
   }
@@ -313,7 +358,7 @@ test('report keeps same-client inline policies separate and records unpinned sou
   const failure = {
     state: 'unavailable',
     code: 'RUNTIME_UNAVAILABLE',
-    cause,
+    causes: [cause],
     evidenceDigests: [],
   } as const
   const aggregate = {
@@ -350,7 +395,7 @@ test('report keeps same-client inline policies separate and records unpinned sou
   expect(report.selections[1]).toMatchObject({ sourceClient: 'default', effectiveClient: 'claude' })
 })
 
-test('report discloses first-slot and feature-skipped checks without treating feature refusal as an ACP blocker', async () => {
+test('report discloses feature-skipped checks without treating feature refusal as an ACP blocker', async () => {
   const agent = request('agent', { a: native.native!, b: native.native! })
   const skipped = request('skipped', native)
   const cause = {
@@ -384,12 +429,12 @@ test('report discloses first-slot and feature-skipped checks without treating fe
     failures: new Map([
       [
         'binding\0agent',
-        { state: 'unavailable', code: 'RUNTIME_UNAVAILABLE', cause, evidenceDigests: [] },
+        { state: 'unavailable', code: 'RUNTIME_UNAVAILABLE', causes: [cause], evidenceDigests: [] },
       ],
     ]),
   })
   expect(report.observedIssues).toBe(1)
-  expect(report.uncheckedResources).toBe(2)
+  expect(report.uncheckedResources).toBe(1)
   expect(report.selections).toHaveLength(3)
   const noAcpRefusal = await privateAgentReadinessReport({
     aggregate,
@@ -414,8 +459,8 @@ test('planning preserves the closed cause while a wrong native client or diagnos
   const disposition = {
     state: 'unavailable',
     code: 'RUNTIME_UNAVAILABLE',
-    cause,
-    evidenceDigests: [privateResourceFailureEvidence(agent, cause)],
+    causes: [cause],
+    evidenceDigests: [privateResourceFailureEvidence(agent, [cause], () => undefined)],
   } as const
   const planning = createPrivateActivationPlanningObservation({
     policyDigest: digest('policy'),
@@ -433,7 +478,7 @@ test('planning preserves the closed cause while a wrong native client or diagnos
           requestDigest: agent.digest,
           disposition: {
             ...disposition,
-            cause: { ...cause, diagnostic: 'PROJECT_ACP_CLAUDE_ARBITRARY' },
+            causes: [{ ...cause, diagnostic: 'PROJECT_ACP_CLAUDE_ARBITRARY' }],
           },
         },
       ],
@@ -445,7 +490,7 @@ test('planning preserves the closed cause while a wrong native client or diagnos
         request: agent,
         disposition: {
           ...disposition,
-          cause: { ...cause, client: 'codex', diagnostic: 'PROJECT_ACP_CODEX_EXECUTABLE' },
+          causes: [{ ...cause, client: 'codex', diagnostic: 'PROJECT_ACP_CODEX_EXECUTABLE' }],
         },
       },
     ]),
@@ -458,7 +503,7 @@ test('real Codex wrapping preserves absence provenance but never promotes owner/
     native: { ...native.native!, grant: { kind: 'acp', client: 'codex' } },
   })
   const missing = await qualify([codex], f)
-  expect(missing.get('binding\0agent')?.cause).toMatchObject({
+  expect(missing.get('binding\0agent')?.causes[0]).toMatchObject({
     kind: 'acp',
     client: 'codex',
     diagnostic: 'PROJECT_ACP_CODEX_EXECUTABLE',
@@ -484,7 +529,7 @@ test('real Codex wrapping preserves absence provenance but never promotes owner/
     configuredAcpModel('bad model')
     throw new Error('unreachable')
   })
-  expect(invalidModel.get('binding\0agent')?.cause).toMatchObject({
+  expect(invalidModel.get('binding\0agent')?.causes[0]).toMatchObject({
     diagnostic: 'PROJECT_ACP_CLAUDE_MODEL',
   })
   await expect(
@@ -595,14 +640,14 @@ test('strict retained Candidate and Plan reopen exact refusal causes and reject 
   }
   expect(
     mutate((v) => {
-      delete v.targets[0].disposition.cause
+      delete v.targets[0].disposition.causes
     }),
-  ).toThrow('closed readiness cause')
+  ).toThrow('closed readiness causes')
   expect(
     mutate((v) => {
-      delete v.targets[2].disposition.cause
+      delete v.targets[2].disposition.causes
     }),
-  ).toThrow('closed readiness cause')
+  ).toThrow('closed readiness causes')
   expect(
     mutate((v) => {
       v.targets[2].disposition.evidenceDigests = [digest('forged-parent')]
@@ -610,7 +655,7 @@ test('strict retained Candidate and Plan reopen exact refusal causes and reject 
   ).toThrow('retained cause')
   expect(
     mutate((v) => {
-      v.targets[0].disposition.cause.diagnostic = 'PROJECT_ACP_CLAUDE_LOGIN'
+      v.targets[0].disposition.causes[0].diagnostic = 'PROJECT_ACP_CLAUDE_LOCATION'
     }),
   ).toThrow('diagnostic')
   expect(
@@ -625,7 +670,7 @@ test('strict retained Candidate and Plan reopen exact refusal causes and reject 
   ).toThrow('unavailable dependency')
   expect(
     mutate((v) => {
-      v.targets[2].disposition.cause.target = code.target
+      v.targets[2].disposition.causes[0].target = code.target
     }),
   ).toThrow('unavailable dependency')
   expect(
@@ -657,7 +702,10 @@ test('report overflow preserves the typed selected ACP blocker, primary cause an
   })
   expect(report.complete).toBeFalse()
   expect(report.selectedAcpUnavailable).toBeTrue()
-  expect(report.primaryIssue).toMatchObject({ code: 'PROJECT_ACP_CLAUDE_EXECUTABLE', client: 'claude' })
+  expect(report.primaryIssue).toMatchObject({
+    code: 'PROJECT_ACP_CLAUDE_EXECUTABLE',
+    client: 'claude',
+  })
   expect(report.observedIssues).toBe(1)
   expect(report.observedPolicyGroups).toBe(1)
   expect(report.issues[0]?.omittedRecipients).toBeGreaterThan(0)
@@ -665,7 +713,7 @@ test('report overflow preserves the typed selected ACP blocker, primary cause an
   expect(Buffer.byteLength(JSON.stringify(report))).toBeLessThanOrEqual(1_048_576)
 })
 
-test('shared dependency diamonds stay bounded and choose one deterministic direct witness', async () => {
+test('shared dependency diamonds retain each exact affected edge without duplicating transitive evidence', async () => {
   const f = await fixture(),
     leaf = request('leaf', native)
   const requests = [leaf]
@@ -681,8 +729,11 @@ test('shared dependency diamonds stay bounded and choose one deterministic direc
   expect(failed.size).toBe(32)
   for (const r of requests.slice(1))
     expect(
-      failed.get(`binding\0${r.target.kind === 'binding' ? r.target.id : ''}`)?.cause,
-    ).toMatchObject({ kind: 'dependency', slot: 'a' })
+      failed.get(`binding\0${r.target.kind === 'binding' ? r.target.id : ''}`)?.causes,
+    ).toMatchObject([
+      { kind: 'dependency', slot: 'a' },
+      { kind: 'dependency', slot: 'b' },
+    ])
   expect(() =>
     assertPrivateResourceQualification(
       requests.map((r) => ({

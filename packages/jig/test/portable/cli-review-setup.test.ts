@@ -74,14 +74,11 @@ test('omitted policy rows do not erase the primary refusal from rendering', () =
       agentRetryCommands: {
         codex: 'jig review --agent codex',
         claude: 'jig review --agent claude',
-
       },
     })
     expect(text).toContain(details ? 'Claude Code is selected' : 'Claude Code executable not found')
     expect(text).toContain('bindings/model.ts')
-    expect(text).toContain(
-      details ? 'Any existing approval remains unchanged' : 'Previous approval unchanged',
-    )
+    expect(text).toContain('Correct the selected prerequisite')
     if (!details) {
       expect(text).not.toContain('$ jig review --agent codex')
       expect(text).toContain('Install Claude Code')
@@ -99,7 +96,6 @@ test('non-ACP unavailability is not rendered as an ACP refusal', () => {
         agentRetryCommands: {
           codex: 'jig review --agent codex',
           claude: 'jig review --agent claude',
-
         },
       },
     ),
@@ -126,5 +122,5 @@ test('explicit selection rendering preserves authored and effective clients', ()
     { agent: 'codex', details: false },
   )
   expect(text).toContain('source "default" -> effective "codex"')
-  expect(text).toContain('unpinned ACP policies')
+  expect(text).toContain('Only unpinned ACP clients use this choice')
 })
