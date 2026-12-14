@@ -116,6 +116,8 @@ use-case and orchestration hypotheses.
   reusable Flows, architectural responsibilities, and a supported first run.
   Keep these two representations synchronized. Neither defines normative contracts.
   `understand/index.md` explains the common Flow boundary and Jig’s responsibilities.
+
+  The terminal example uses interactive `jig run` for the first review and greeting.
 - `examples/contact-import.md` owns the introductory CSV preview walkthrough: code,
   Agent and mixed mappers share one contract, and code validates the rows.
   Its declared preview artifact receives a fresh temporary packet. `--out` retains it.

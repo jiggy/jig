@@ -166,9 +166,10 @@ Run `jig <command> --help` for the complete arguments for a command. See
 [dependency review](../build/dependencies.md) for resolution effects and retained
 preparation, and [results](../build/results.md) for output handling.
 
-`--allow-resolution-network` produces one dependency preparation warning for the
-entire review. Per-package progress identifies the package being prepared. This
-permission gives Runs no network access.
+`--allow-resolution-network` produces one warning before the review's first fresh
+resolution. Interactive `jig run` asks once for the same review-wide permission.
+Per-package progress identifies each fresh preparation. This permission gives Runs
+no network access.
 
 ## Shell completion
 

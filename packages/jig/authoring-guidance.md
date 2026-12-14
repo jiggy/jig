@@ -228,6 +228,8 @@ remain supported and are not rewritten by a review default.
 
   Keep generated fixture files under `tests/fixtures`.
   The greeting's README, CLI instructions, and Bun test use the same inline JSON string.
+  The CLI onboarding and starter READMEs use interactive `jig run` to review and start a Flow.
+
   Every scaffold copies the packaged Jig skill from `skills/jig/` offline.
   Published candidates also supply the FLOW skill. Record only the bundled
   skills in `skills-lock.json` for `npx skills update --project`.

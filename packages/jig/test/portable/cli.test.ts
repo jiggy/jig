@@ -79,6 +79,11 @@ test('installed help is focused and version matches the installed manifest', asy
     expect(result.code).toBe(0)
     expect(result.stderr).toBe('')
     expect(result.stdout).toContain('Usage:')
+    if (args[0] === '--help') {
+      expect(result.stdout).toContain(
+        `Start here:\n  $ jig init hello-jig\n  $ cd hello-jig\n  $ jig run flow:flows/hello --input '"Ada"'\n`,
+      )
+    }
     if (args[0] === 'run') {
       expect(result.stdout).toContain('--timeout DURATION')
       expect(result.stdout).toContain('default: 30s')
@@ -86,6 +91,9 @@ test('installed help is focused and version matches the installed manifest', asy
     }
     if (args[0] === 'review') {
       expect(result.stdout).toContain('--details')
+      expect(result.stdout).toContain('jig review --allow-resolution-network')
+      expect(result.stdout).toContain('public, private-network, or loopback services')
+      expect(result.stdout).toContain('Permission covers all packages in this review.')
       expect(result.stdout).toContain('--source-root DIRECTORY')
       expect(result.stdout).toContain('relative to the invocation directory')
       expect(result.stdout).toContain('no network or Run filesystem access')
@@ -371,6 +379,7 @@ test('installed greeting and Agent initialization create ordinary editable files
     } else {
       const readme = await readFile(join(project, 'README.md'), 'utf8')
       expect(readme).not.toContain('jig review --allow-resolution-network')
+      expect(readme).toContain('In a terminal, run this command from the project directory.')
       expect(readme).toContain('Jig asks before making fresh dependency-resolution requests.')
       expect(readme).toContain(`jig run flow:flows/hello --input '"Ada"'`)
       expect(readme).toContain('bun test')
@@ -418,6 +427,8 @@ test('installed kitchen shifts starter writes scoped guidance and native route t
   const bindingGuide = await readFile(join(project, 'bindings/AGENTS.md'), 'utf8')
   expect(bindingGuide).toContain('jig inspect --flow')
   const readme = await readFile(join(project, 'README.md'), 'utf8')
+  expect(readme).toContain('jig run binding:kitchen --input @tests/fixtures/weekend.json')
+  expect(readme).not.toContain('jig review')
   expect(readme).toContain('bun test')
   for (const path of ['.jig', 'jig.lock', 'node_modules', 'bun.lock'])
     await expect(lstat(join(project, path))).rejects.toMatchObject({ code: 'ENOENT' })
@@ -492,6 +503,8 @@ test('installed review explains incompatible versions before evaluating source o
   const recovered = await invoke(['new', 'recovered'], project)
   expect(recovered.code).toBe(0)
   expect(recovered.stderr).toBe('')
+  expect(recovered.stdout).toContain("jig run 'flow:flows/recovered'")
+  expect(recovered.stdout).not.toContain('jig review')
   expect(await readFile(join(project, 'flows/recovered/FLOW.ts'), 'utf8')).toContain(
     '@jigging/flow',
   )

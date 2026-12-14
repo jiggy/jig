@@ -13,6 +13,8 @@ import time
 CLI = sys.argv[1]
 APPROVAL = b"Approve this exact revision and continue?"
 NETWORK = b"Allow fresh dependency resolution for this review?"
+NETWORK_SCOPE = b"Permission covers all packages in this review."
+PREPARING = b"Preparing dependencies for "
 AUTHORITY = b"Allow the displayed new or changed resource grants?"
 SOURCE = Path("flows/hello/FLOW.ts")
 ARGS = ["run", "flow:flows/hello", "--input", '"Ada"', "--display", "plain"]
@@ -74,13 +76,15 @@ def enter(value):
     return lambda master, child: os.write(master, value + b"\n")
 
 
-def check(result, code, *expected, absent=()):
+def check(result, code, *expected, absent=(), once=()):
     actual, transcript, stdout = result
     assert (actual != 0 if code is None else actual == code), (actual, transcript, stdout)
     for text in expected:
         assert text in transcript + stdout, (text, transcript, stdout)
     for text in absent:
         assert text not in transcript + stdout, (text, transcript, stdout)
+    for text in once:
+        assert (transcript + stdout).count(text) == 1, (text, transcript, stdout)
     return stdout
 
 
@@ -97,6 +101,21 @@ if sys.argv[2:] == ["unavailable"]:
     print("Installed unavailable target and separate authority decisions passed.")
     sys.exit(0)
 
+if sys.argv[2:] == ["kitchen"]:
+    args = ["run", "binding:kitchen", "--input", "@tests/fixtures/weekend.json", "--display", "plain"]
+    check(command([(NETWORK, enter(b""))], args), 1, b"JIG_RESOLUTION_DECLINED",
+          absent=[PREPARING, APPROVAL], once=[NETWORK, NETWORK_SCOPE])
+    assert not Path("jig.lock").exists()
+    check(command([(NETWORK, enter(b"y")), (APPROVAL, enter(b"y"))], args),
+          0, b"Saturday breakfast", b"public, private-network, or loopback services",
+          b"before graph validation", b"Requests cannot be undone.",
+          b"Jig may still reject unsupported dependencies.",
+          b"It grants no execution approval or Run network access.",
+          once=[NETWORK, NETWORK_SCOPE, PREPARING + b'"flows/choose-cook"',
+                PREPARING + b'"flows/plan-roster"'])
+    print("Installed kitchen starter resolved two packages with one decision.")
+    sys.exit(0)
+
 original = SOURCE.read_bytes()
 check(command([(NETWORK, enter(b""))]), 1, b"JIG_RESOLUTION_DECLINED", absent=[APPROVAL])
 assert not Path("jig.lock").exists()
@@ -110,7 +129,7 @@ approval_lock = Path("jig.lock").read_bytes()
 try:
     SOURCE.write_bytes(original.replace(b"Hello,", b"Welcome,") + b"\n// hostile \x1b[2J\n")
     check(command([(APPROVAL, enter(b""))]), 1, b"JIG_CHANGES_DECLINED",
-          b"Welcome,", b"\\u001b[2J", absent=[b"\x1b[2J", NETWORK])
+          b"Welcome,", b"\\u001b[2J", absent=[b"\x1b[2J", NETWORK, NETWORK_SCOPE, PREPARING])
     assert Path("jig.lock").read_bytes() == approval_lock
     check(command(redirect=True), 0, b"Hello, Ada!", absent=[APPROVAL, NETWORK, b"Welcome,"])
     check(command([(APPROVAL, lambda master, child: os.killpg(child.pid, signal.SIGINT))]),

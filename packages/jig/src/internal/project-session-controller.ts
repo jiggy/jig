@@ -129,7 +129,7 @@ export interface PrivateProjectSessionHost {
   readonly channelOutput?: PrivateRunChannelOutput
   readonly sourceRoots?: readonly string[]
   readonly allowResolutionNetwork?: boolean
-  readonly confirmResolutionNetwork?: (path: string) => Promise<boolean>
+  readonly confirmResolutionNetwork?: (packageLabel: string) => Promise<boolean>
   readonly onApproval?: (digest: string) => void
   readonly onAgentReadiness?: (report: PrivateAgentReadinessReport) => void
   readonly agentOverride?: NativeAcpClient
@@ -139,7 +139,7 @@ export interface PrivateProjectSessionHost {
     selected: readonly NativeAcpClient[],
   ) => Promise<readonly NativeAcpClient[]>
   readonly onStage?: (stage: string) => void
-  readonly onResolution?: (packagePath: string) => void
+  readonly onResolution?: (packageLabel: string) => Promise<void>
   readonly generateContracts?: boolean
   readonly onGeneration?: (packagePath: string, files: readonly string[]) => void
 }
@@ -493,11 +493,11 @@ function createSession(
             allowResolutionNetwork: () => {
               if (host.allowResolutionNetwork === true) return true
               networkConsent ??=
-                host.confirmResolutionNetwork?.(input.path) ?? Promise.resolve(false)
+                host.confirmResolutionNetwork?.(input.label) ?? Promise.resolve(false)
               return networkConsent
             },
-            beforePrepare(unlocked) {
-              if (unlocked) host.onResolution?.(input.path)
+            async beforePrepare(unlocked) {
+              if (unlocked) await host.onResolution?.(input.label)
               host.onStage?.(`Preparing dependencies for ${input.label}`)
             },
             prepare: (allowResolutionNetwork) =>
@@ -604,7 +604,7 @@ function createSession(
                       previous: readPrivateAdmittedNpmPreparation(planningBase),
                       path: 'package.json',
                       sourceKey: '.',
-                      label: 'project dependency selectors',
+                      label: '"package.json" (project dependency selectors)',
                     })
                     return npmPreparation
                   } catch (error) {

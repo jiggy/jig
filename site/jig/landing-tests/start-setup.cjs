@@ -87,8 +87,13 @@ const clickCopy = () => Promise.all(button.dispatch('click'));
   assert.equal(label.textContent,'Copy'); assert.equal(status.textContent,'');
   assert(button.getAttribute('aria-label').includes('terminal setup commands'));
   await clickCopy();
-  assert(writes.at(-1).includes('npm install --global @jigging/jig@alpha'));
-  assert(writes.at(-1).includes('jig run flow:flows/hello'));
+  const commands = writes.at(-1).split('\n').filter(line => line && !line.startsWith('#'));
+  assert.deepEqual(commands, [
+    'npm install --global @jigging/jig@alpha',
+    'jig init hello-jig',
+    'cd hello-jig',
+    `jig run flow:flows/hello --input '"Ada"'`,
+  ]);
   assert(!/^\$ /m.test(writes.at(-1)), 'Copied commands have no shell prompt prefix');
   assert.equal(status.textContent,'Terminal setup commands copied.');
   tabs[1].dispatch('keydown', { key: 'Home' }); selected(0); assert.equal(focused,tabs[0]);

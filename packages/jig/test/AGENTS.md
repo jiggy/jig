@@ -5,8 +5,10 @@
 The installed CLI lifecycle uses a real terminal and the packed launcher for
 review and Run. Cover default decline, resolution and grant consent, source
 changes during the prompt, interrupted approval, redirected output, and known
-unavailable targets. Portable store tests exercise retained diff and freshness
-without claiming native startup.
+unavailable targets. The kitchen starter needs one resolution decision for its
+two unlocked packages. Installed provider tests cover the standalone flag,
+manifest progress for dependency selectors, and reuse without fresh preparation.
+Portable store tests exercise retained diff and freshness without claiming native startup.
 
 `portable/codex-acp-dispatch.test.ts` observes the pinned adapter's outgoing
 app-server turns through the finite host policy. Cover an effort that differs

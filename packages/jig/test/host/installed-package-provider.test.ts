@@ -336,7 +336,19 @@ for await (const line of lines) {
         const contractPath = 'methods/probe/FLOW.contract.json'
         const review = ['review', '--allow-resolution-network', '--yes']
         await put(contractPath, contract)
-        await succeed(review)
+        const unpermitted = await invoke(['review', '--yes'])
+        expect(unpermitted.exit).toBe(2)
+        expect(unpermitted.stderr).toContain('PACKAGE_BUN_RESOLUTION_PERMISSION_REQUIRED')
+        expect(unpermitted.stderr).not.toContain('Preparing dependencies for')
+        expect(unpermitted.profile.some(({ phase }) => phase === 'dependency-preparation')).toBe(
+          false,
+        )
+        const prepared = await succeed(review)
+        expect(prepared.stderr.match(/Warning: Dependency network access allowed/g)).toHaveLength(1)
+        expect(prepared.stderr).toContain(
+          'Preparing dependencies for "package.json" (project dependency selectors)',
+        )
+        expect(prepared.stderr).not.toContain('Allow fresh dependency resolution for this review?')
         const approvedLock = await readFile(join(project, 'jig.lock'))
 
         idSchema.pattern = '^[a-z]+$'
@@ -682,6 +694,8 @@ for await(const line of createInterface({input:process.stdin})) {
       const unchanged = await succeed(['review', '--yes'])
       expect(count(unchanged, 'dependency-preparation')).toBe(0)
       expect(count(unchanged, 'dependency-reuse')).toBe(1)
+      expect(unchanged.stderr).not.toContain('Dependency network access allowed')
+      expect(unchanged.stderr).not.toContain('Preparing dependencies for')
       await put('libs/helper/index.ts', 'export const value = 2;')
       await rm(join(project, 'libs/helper/removed.txt'))
       await put('libs/helper/added.txt', 'new resource')

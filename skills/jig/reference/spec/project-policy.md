@@ -270,23 +270,24 @@ same source and integrity policy to either format. Supplied bytes remain
 unchanged; Jig never converts a lock. Other formats are unavailable with
 `PACKAGE_BUN_LOCK_VERSION_UNSUPPORTED`.
 
-Interactive `jig run` asks the operator before fresh resolution for missing dependency locks.
-Standalone review uses `jig review --allow-resolution-network` for the same permission.
+Before the first fresh resolution for a missing lock, interactive `jig run` asks once for the whole review.
+Standalone review uses `jig review --allow-resolution-network` and warns once before its first fresh resolution.
 Without that permission, planning returns `PACKAGE_BUN_RESOLUTION_PERMISSION_REQUIRED` at the affected manifest.
-Resolution permission applies only to the current review.
-It grants no Run authority. `--yes` alone only permits final revision admission.
+Resolution permission covers all packages in the current review and grants no Run authority.
+`--yes` alone only permits final revision admission.
 
-Before each new resolution, the CLI displays the escaped package path and
-warns that Bun may contact dependency-selected public, private-network, or
-loopback services reachable from the host before graph validation. Such
-requests cannot be undone by failure or declined approval. The flag is not a
-network destination filter. Jig first rejects known unsupported root sources;
-standalone missing-lock manifests with workspaces, patches, overrides, or resolutions
-are unsupported. It then uses the fixed Bun's lockfile-only resolution,
-validates the generated graph against the same source/integrity policy, and
-only then performs a frozen install. Unsupported transitive sources can
-therefore fail after permitted network activity, not become executable through
-the flag. Resolution and installation share the existing preparation limits.
+The notice explains that Bun may contact dependency-selected public, private-network,
+or loopback services reachable from the host before graph validation.
+Failure or declined approval cannot undo those requests. The permission does not filter destinations.
+Progress identifies each fresh resolution by its escaped package path or project dependency manifest.
+Reused preparations require no resolution permission and make no installer requests.
+
+Jig first rejects known unsupported root sources.
+Standalone missing-lock manifests with workspaces, patches, overrides, or resolutions are unsupported.
+Jig uses the fixed Bun's lockfile-only resolution and validates the generated graph against the same source and integrity policy.
+It performs a frozen install only after validation.
+Jig can reject unsupported transitive sources after permitted network activity.
+Resolution and installation share the existing preparation limits.
 
 Preparation uses fixed loader support, `/dev/null` as Bun configuration, the pinned runtime, and the explicit default npm registry.
 Jig ignores ambient installer variables and env files.

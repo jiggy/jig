@@ -442,14 +442,8 @@ async function runWithEnvironment(
                   ? {}
                   : { channelOutput: options.channelOutput }),
                 ...(options?.sourceRoots === undefined ? {} : { sourceRoots: options.sourceRoots }),
-                ...(options?.allowResolutionNetwork !== true
-                  ? {}
-                  : {
-                      allowResolutionNetwork: true,
-                      ...(options.onResolution === undefined
-                        ? {}
-                        : { onResolution: options.onResolution }),
-                    }),
+                ...(options?.allowResolutionNetwork ? { allowResolutionNetwork: true } : {}),
+                ...(options?.onResolution ? { onResolution: options.onResolution } : {}),
               }),
             }),
           )

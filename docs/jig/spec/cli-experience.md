@@ -577,36 +577,37 @@ available in TUI/web. Final evidence remains independent of optional updates.
    relevant documentation when available. Never invent commands or recommend
    bypassing safeguards. Commands containing user values must be shell-safe.
 6. **Explicit authority.** Show consequential permission scope before effects.
-   A supplied grant is acknowledged, not requested again. Dependency resolution
-   notices retain public/private-network access, pre-validation effects,
-   irreversibility, possible rejection, and review-only scope. Emit one notice
-   per review before its first network-enabled dependency preparation, covering
-   all packages; retain per-package progress without repeating the warning. Approval shows
-   every changed public policy record; `--details` includes unchanged policy.
+   Acknowledge a supplied grant without requesting it again.
+
+   Show one prompt or warning before the first fresh dependency resolution in a review.
+   Describe public, private-network, and loopback requests before graph validation.
+   Explain that requests cannot be undone, dependencies may still be rejected, and permission grants no Run rights.
+   The notice covers all packages in the review. Progress shows the escaped path for each
+   fresh resolution, including the project manifest for dependency selectors.
+
+   Approval shows every changed public policy record. `--details` includes unchanged policy.
    Show public changes as contextual field diffs with explicit `-` previous and
-   `+` proposed markers, preserving exact values and container types. Omit
-   unchanged fields in the ordinary summary; additions/removals retain the complete
-   affected value. `--details` uses the same sectioned diff view, including unchanged
-   records and unchanged fields as context. Change counts and record labels belong
-   outside YAML values. Never dump change bookkeeping or wrap the review in
-   `current`/`proposed` snapshots. A detailed changed record must retain enough
-   context to reconstruct both complete public values from its diff.
-   When retained execution or a selected child changes but public target fields
-   do not, identify the changed execution environment, prepared files, or child
-   selection and explain what approval authorizes. Unchanged source, dependencies,
-   settings and permission reassurance appears only in `--details`. A combined environment fingerprint does
-   not identify individual old components; disclose this limitation rather than
-   inventing a component diff. Never substitute an opaque "retained identity"
-   label or identical before/after blocks for an explanation.
-   Object key order alone is not a change; array order remains meaningful.
+   `+` proposed markers, preserving exact values and container types.
+   Omit unchanged fields in the ordinary summary.
+   Show the complete affected value for additions and removals.
+   `--details` uses the same sectioned diff view, including unchanged records and fields as context.
+
+   Keep change counts and record labels outside YAML values.
+   Never dump change bookkeeping or wrap the review in `current`/`proposed` snapshots.
+   A detailed changed record must retain enough context to reconstruct both complete public values from its diff.
+   Preserve array order. Ignore changes in object key order alone.
    Presentation must not hide policy behind truncation, decoration, or a pager.
-   A known mismatch between the current execution environment and the approved
-   recipe must request `jig review`, not become a generic execution failure.
+
+   When public target fields stay the same, identify changes in the execution environment, prepared files, or selected child.
+   Explain what approval authorizes. Show unchanged source, dependencies, settings and permission reassurance only in `--details`.
+   A combined environment fingerprint cannot identify individual old components.
+   Disclose this limit. Never use an opaque identity label or identical before-and-after blocks to explain a change.
+
+   Request `jig review` when the current execution environment differs from the approved recipe.
    Say no Flow started only when the host established a pre-execution refusal.
-   Agent selection uses ordinary Flow targets and explicit resource grants;
-   see [Agent Run](agent-run.md). Missing selections identify the unresolved
-   target or resource. Review does not install an Agent, invent a Binding,
-   or choose a client on the operator's behalf.
+   Agent selection uses ordinary Flow targets and explicit resource grants. See [Agent Run](agent-run.md).
+   For missing selections, identify the unresolved target or resource.
+   Review does not install an Agent, invent a Binding, or choose a client on the operator's behalf.
 7. **Honest completion.** Command success follows required cleanup. Execution
    completion, application outcome, delivery, and cleanup remain separate.
    After a confirmed terminal and project closure, every display mode retires

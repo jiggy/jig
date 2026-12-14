@@ -50,7 +50,7 @@ export async function reviewPrivateBunPreparation(input: {
   readonly path: string
   readonly allowResolutionNetwork: () => boolean | Promise<boolean>
   readonly prepare: (allowResolutionNetwork: boolean) => ReturnType<typeof preparePrivateBunPackage>
-  readonly beforePrepare: (unlocked: boolean) => void
+  readonly beforePrepare: (unlocked: boolean) => void | Promise<void>
   readonly validate?: (
     captured: CapturedPackage,
     layout: PrivatePreparedBunPackage['layout'],
@@ -140,7 +140,8 @@ export async function reviewPrivateBunPreparation(input: {
   budget.signal.throwIfAborted()
   requirePrivateBunResolutionPermission(input.classification, allowed)
   budget.reserve(source.digest, input.path, input.maxPreparations)
-  input.beforePrepare(unlocked)
+  await input.beforePrepare(unlocked)
+  budget.signal.throwIfAborted()
   const prepared = await privateProfileSpan('dependency-preparation', () => input.prepare(allowed))
   try {
     await input.validate?.(prepared.captured, prepared.layout)

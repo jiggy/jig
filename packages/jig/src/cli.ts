@@ -179,15 +179,18 @@ Usage:
 Start here:
   jig init hello-jig
   cd hello-jig
-  jig check
-  jig review --allow-resolution-network
   jig run flow:flows/hello --input '"Ada"'
+
+Run this in a terminal to review and approve the greeting before it starts.
 
 ${VERIFICATION_HELP}
 
 Command options and examples:
   jig <command> --help
 Guide: https://jig.md/start/`
+
+const RESOLUTION_WARNING =
+  'Bun may contact dependency-selected public, private-network, or loopback services reachable from the host before graph validation.\nRequests cannot be undone. Jig may still reject unsupported dependencies.\nPermission covers all packages in this review. It grants no execution approval or Run network access.'
 
 const COMMAND_HELP = {
   check: `Usage: jig check [--diff] [--json]
@@ -449,8 +452,7 @@ Examples:
   jig review ./my-project --yes
   jig review ./apps/demo --source-root ./packages/helper
 
-Resolution can contact dependency-selected public or private-network services
-before graph validation. Requests cannot be undone by declining approval.
+${RESOLUTION_WARNING}
 --yes alone does not approve new resource authority or resolution networking.
 Review shows which targets can run. Missing Agent prerequisites block affected targets.
 Diagnostics identify the captured source setting and detected executable options.
@@ -525,9 +527,6 @@ Close inspection leaves running work alone; settled inspection has no idle expir
 ${VERIFICATION_HELP}`,
 } as const
 
-const RESOLUTION_WARNING =
-  'Bun may contact dependency-selected public or private-network services before graph validation; requests cannot be undone, and unsupported dependencies may still fail. Applies only to this review; Runs gain no network access.'
-
 const textDecoder = new TextDecoder()
 
 /** Private injection seam until the installed host owns project acquisition. */
@@ -565,9 +564,9 @@ export interface PrivateCliCommandHost {
       readonly channelOutput?: PrivateRunChannelOutput
       readonly sourceRoots?: readonly string[]
       readonly allowResolutionNetwork?: boolean
-      readonly confirmResolutionNetwork?: (path: string) => Promise<boolean>
+      readonly confirmResolutionNetwork?: (packageLabel: string) => Promise<boolean>
       readonly onApproval?: (digest: string) => void
-      readonly onResolution?: (packagePath: string) => void
+      readonly onResolution?: (packageLabel: string) => Promise<void>
       readonly onNotice?: (text: string) => void
       readonly onStage?: (stage: string) => void
       readonly onAgentReadiness?: (report: PrivateAgentReadinessReport) => void
@@ -1016,7 +1015,7 @@ async function executeNew(arguments_: readonly string[], runtime: CliRuntime): P
       runtime.standardContractDirectory,
     )
     runtime.writeOutput(
-      `Created Flow ${asciiJsonString(path)}.\n\nNext:\n  Edit ${path}/FLOW.ts.\n  If jig.ts uses explicit membership, add ${asciiJsonString(path)}.\n  jig review --allow-resolution-network\n  jig run ${shellWord(`flow:${path}`)}\n\nNo dependencies installed or execution approved.\n`,
+      `Created Flow ${asciiJsonString(path)}.\n\nNext:\n  Edit ${path}/FLOW.ts.\n  If jig.ts uses explicit membership, add ${asciiJsonString(path)}.\n  Review and run the Flow from a terminal.\n  jig run ${shellWord(`flow:${path}`)}\n\nNo dependencies installed or execution approved.\n`,
     )
     return 0
   } catch (error) {
@@ -2312,10 +2311,10 @@ async function executeReview(
         ? {}
         : {
             onApproval: launch.onApproval,
-            confirmResolutionNetwork: async (path: string) => {
+            confirmResolutionNetwork: async (packageLabel: string) => {
               runtime.progress.complete(true)
               runtime.writeNotice(
-                `Fresh dependency resolution is needed for ${asciiJsonString(path.slice(0, 512))}.\n${RESOLUTION_WARNING}\n\n`,
+                `Fresh dependency resolution is needed for ${packageLabel}.\n${RESOLUTION_WARNING}\n\n`,
               )
               const allowed = await runtime.confirm(
                 'Allow fresh dependency resolution for this review? [y/N] ',
@@ -2365,18 +2364,18 @@ async function executeReview(
       onAgentReadiness: (report) => {
         readiness = report
       },
-      ...(parsed.allowResolutionNetwork
-        ? {
-            allowResolutionNetwork: true,
-            onResolution: () => {
-              if (resolutionNoticeShown) return
-              resolutionNoticeShown = true
-              runtime.writeNotice(
-                'Warning: Dependency network access allowed\n\n  Scope: Dependency preparation across this review; Runs gain no network access.\n  Bun may contact dependency-selected public or private-network services\n  before graph validation. Requests cannot be undone; unsupported\n  dependencies may still fail.\n\n',
-              )
-            },
-          }
-        : {}),
+      ...(parsed.allowResolutionNetwork ? { allowResolutionNetwork: true } : {}),
+      onResolution: async (packageLabel) => {
+        if (parsed.allowResolutionNetwork && !resolutionNoticeShown) {
+          resolutionNoticeShown = true
+          runtime.writeNotice(
+            `Warning: Dependency network access allowed\n\n${RESOLUTION_WARNING}\n\n`,
+          )
+        }
+        if (!runtime.progress.enabled)
+          runtime.writeNotice(`Preparing dependencies for ${packageLabel}\n`)
+        await runtime.progress.flush()
+      },
       ...(parsed.generate
         ? {
             generateContracts: true,
@@ -3964,7 +3963,7 @@ export function renderFailure(error: unknown, runtime: Pick<CliRuntime, 'writeEr
       CHANNEL_FIELD: 'check channel declarations and descriptors against FLOW Channel Contract/0',
       CHANNEL_LIMIT: 'check channel declaration counts and descriptor bounds',
       CHANNEL_REFERENCE: 'use a canonical package-local ./ channel contract path',
-      PACKAGE_BUN_RESOLUTION_PERMISSION_REQUIRED: `supply bun.lock or rerun jig review with --allow-resolution-network. ${RESOLUTION_WARNING}`,
+      PACKAGE_BUN_RESOLUTION_PERMISSION_REQUIRED: `supply bun.lock or rerun jig review with --allow-resolution-network.\n${RESOLUTION_WARNING}`,
       PACKAGE_BUN_RESOLUTION_FAILED:
         'dependency resolution failed; requests may already have occurred; check package declarations and registry availability',
       PACKAGE_BUN_RESOLUTION_VERSION_UNAVAILABLE:
