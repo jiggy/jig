@@ -139,6 +139,28 @@ test('installed CLI: pristine initialized greeting, exact output, real saved ins
     await command([cli, 'review', '--yes', '--allow-resolution-network'], project)
     const greetingTest = await command([...bunTest, 'tests/greeting.test.ts'], project)
     expect(greetingTest.stderr).toContain('1 pass')
+    const application = join(tooling, 'application.mjs')
+    await writeFile(
+      application,
+      `
+import assert from 'node:assert/strict'
+import { Jig } from '@jigging/jig/client'
+
+const jig = new Jig()
+const result = await jig.run('hello', { input: 'Ada' })
+assert.equal(result.observation.terminal?.status, 'succeeded')
+assert.equal(result.observation.terminal?.outcome, 'done')
+assert.equal(result.observation.cleanup, 'confirmed')
+assert.equal(result.recovery.receipt.target, 'flow:flows/hello')
+console.log(result.output.message)
+`,
+    )
+    const greetingCall = await command(
+      [process.env.FLOW_NODE ?? process.env.JIG_AUTHORING_NODE_PATH ?? 'node', application],
+      project,
+      120_000,
+    )
+    expect(greetingCall.stdout).toBe('Hello, Ada!\n')
     const lock = await readFile(join(project, 'jig.lock'), 'utf8')
     const graph = await command([cli, 'inspect', '--flow', '--topology'], project)
     expect(graph.stdout).toContain('# Configured topology')

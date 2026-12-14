@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
-import { realpathSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { accessSync, constants, realpathSync, statSync } from 'node:fs'
+import { isAbsolute, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { isDeepStrictEqual } from 'node:util'
 import {
   ATTEMPT_FRAME_BYTES,
@@ -22,6 +23,13 @@ import {
   parseAttemptFrame,
 } from './attempt-contract.js'
 import { attemptRequestDigest } from './attempt-request-identity.js'
+import {
+  PRIVATE_DEFAULT_ROOT_RUN_TIMEOUT_MS,
+  privateRootlessCommandLifetime,
+} from './internal/root-run-timeout-policy.js'
+import type { JsonObject, JsonValue } from './json.js'
+import { parseRunTargetSelector } from './project/author.js'
+import { flowSelector } from './project/package-selector.js'
 
 export * from './attempt-contract.js'
 
@@ -30,15 +38,46 @@ export type AttemptClientErrorCode =
   | 'TRANSPORT_UNCERTAIN'
   | 'PROTOCOL_ERROR'
   | 'ABORTED'
+  | 'EXECUTABLE_UNAVAILABLE'
+  | 'REVIEW_REQUIRED'
+  | 'TARGET_INVALID'
+  | 'TARGET_NOT_FOUND'
+  | 'TARGET_AMBIGUOUS'
+
+export interface AttemptRecovery {
+  readonly ticket: string
+  readonly requestDigest: string
+  readonly receipt?: AttemptReceipt | undefined
+  readonly observation?: AttemptObservation | undefined
+}
+
+const clientErrorGuidance: Partial<Record<AttemptClientErrorCode, string>> = {
+  EXECUTABLE_UNAVAILABLE: 'Install the complete Jig package or select an absolute Jig executable.',
+  REVIEW_REQUIRED: 'Run jig review in the project and approve the revision before calling it.',
+  TARGET_INVALID: 'Use a local name or an exact flow:, binding: or npm: selector.',
+  TARGET_NOT_FOUND: 'Use jig inspect to find a target in the approved revision.',
+  TARGET_AMBIGUOUS: 'Use jig inspect and choose an exact flow: or binding: selector.',
+}
+
 export class AttemptClientError extends Error {
+  #recovery: AttemptRecovery | undefined
+
   constructor(
     readonly code: AttemptClientErrorCode,
     readonly operation: AttemptVerb,
     readonly uncertain: boolean,
+    recovery?: AttemptRecovery,
   ) {
     // Never expose subprocess stderr, native errors, server messages, or tickets.
-    super(`Jig attempt ${operation}: ${code}`)
+    const guidance = clientErrorGuidance[code]
+    super(`Jig attempt ${operation}: ${code}${guidance ? `. ${guidance}` : ''}`)
     this.name = 'AttemptClientError'
+    this.#recovery = recovery
+  }
+
+  /** Private recovery identity, available explicitly and omitted from serialized errors. */
+  get recovery(): AttemptRecovery | undefined {
+    return this.#recovery
   }
 }
 export interface AttemptClientOptions {
@@ -64,6 +103,25 @@ export interface AttemptSubmission {
   completion: Promise<AttemptObservation | undefined>
   /** Close only this connection. Owner closure revokes its Run; observer closure does not. */
   close(): void
+}
+
+function sameAcceptance(
+  expected: Pick<AttemptReceipt, 'runId' | 'requestDigest' | 'acceptedAt' | 'target' | 'approval'>,
+  observed: AttemptReceipt,
+) {
+  return (
+    expected.runId === observed.runId &&
+    expected.requestDigest === observed.requestDigest &&
+    expected.acceptedAt === observed.acceptedAt &&
+    expected.target === observed.target &&
+    expected.approval === observed.approval
+  )
+}
+
+function rethrowWithRecovery(error: unknown, recovery: AttemptRecovery): never {
+  if (error instanceof AttemptClientError)
+    throw new AttemptClientError(error.code, error.operation, error.uncertain, recovery)
+  throw error
 }
 
 /** Inert until an operation is called; no native host imports or private state access. */
@@ -233,11 +291,7 @@ export function createAttemptClient(options: AttemptClientOptions) {
           role !== 'owner' ||
           !acceptedIdentity ||
           !receipt ||
-          receipt.runId !== acceptedIdentity.runId ||
-          receipt.requestDigest !== acceptedIdentity.requestDigest ||
-          receipt.acceptedAt !== acceptedIdentity.acceptedAt ||
-          receipt.target !== acceptedIdentity.target ||
-          receipt.approval !== acceptedIdentity.approval
+          !sameAcceptance(acceptedIdentity, receipt)
         )
           throw new AttemptContractError()
         finalFrame = value
@@ -388,18 +442,155 @@ export function createAttemptClient(options: AttemptClientOptions) {
       // Persistence is application code and can yield. Never launch a changed
       // ticket/request or accept a digest changed through that callback.
       if (!isDeepStrictEqual(prepared, retainedPrepared)) throw new AttemptContractError()
-      const submission = await execute(
-        'submit',
-        { ticket: retainedPrepared.ticket, request: retainedPrepared.canonicalRequest },
-        call,
-      ).accepted
-      const observation = await submission.completion
-      return {
-        prepared: retainedPrepared,
-        receipt: submission.receipt,
-        role: submission.role,
-        observation,
+      const { ticket, requestDigest } = retainedPrepared
+      let receipt: AttemptReceipt | undefined
+      try {
+        const submission = await execute(
+          'submit',
+          { ticket, request: retainedPrepared.canonicalRequest },
+          call,
+        ).accepted
+        receipt = submission.receipt
+        const observation = await submission.completion
+        return { prepared: retainedPrepared, receipt, role: submission.role, observation }
+      } catch (error) {
+        rethrowWithRecovery(error, { ticket, requestDigest, receipt })
       }
     },
+  }
+}
+
+export interface JigOptions {
+  /** Project directory. Defaults to the working directory when constructed. */
+  cwd?: string
+  /** Absolute override. Defaults to the executable shipped with this client. */
+  executable?: string
+}
+
+export interface JigRunOptions extends AttemptRunOptions {
+  input: JsonValue
+}
+
+export type JigRunResult = AttemptResults['result'] & {
+  readonly role: AttemptSubmission['role']
+  /** Read explicitly to recover the original attempt. Omitted from serialization. */
+  readonly recovery: AttemptRecovery
+}
+
+/** Call a reviewed target with JSON input and read its retained result. */
+export class Jig {
+  readonly #cwd: string
+  readonly #executable: string
+
+  constructor(options: JigOptions = {}) {
+    this.#cwd = resolve(options.cwd ?? process.cwd())
+    this.#executable = options.executable ?? fileURLToPath(new URL('../bin/jig', import.meta.url))
+    if (!isAbsolute(this.#executable))
+      throw new TypeError('Jig requires an absolute executable path')
+  }
+
+  async run(target: string, { input, signal, persist }: JigRunOptions): Promise<JigRunResult> {
+    if (typeof target !== 'string') throw new AttemptClientError('TARGET_INVALID', 'inspect', false)
+    const explicit = target.includes(':')
+    try {
+      const parsed = parseRunTargetSelector(explicit ? target : `binding:${target}`, 'target')
+      if (explicit)
+        target = parsed.kind === 'flow' ? flowSelector(parsed.path) : `binding:${parsed.id}`
+    } catch {
+      throw new AttemptClientError('TARGET_INVALID', 'inspect', false)
+    }
+
+    // Keep the call's input stable while awaiting the approved target inventory.
+    try {
+      input = decodeAttemptLine(Buffer.from(JSON.stringify(input)), ATTEMPT_REQUEST_BYTES)
+    } catch {
+      throw new AttemptContractError()
+    }
+    let executable: string
+    try {
+      executable = realpathSync(this.#executable)
+      if (!statSync(executable).isFile()) throw new Error()
+      accessSync(executable, constants.X_OK)
+    } catch {
+      throw new AttemptClientError('EXECUTABLE_UNAVAILABLE', 'inspect', false)
+    }
+    const durationMs = PRIVATE_DEFAULT_ROOT_RUN_TIMEOUT_MS
+    const client = createAttemptClient({
+      executable,
+      cwd: this.#cwd,
+      timeoutMs: privateRootlessCommandLifetime(durationMs),
+    })
+    const call = { ...(signal === undefined ? {} : { signal }) }
+    const snapshot = await client.inspect({}, call)
+    if (snapshot === null || typeof snapshot !== 'object' || Array.isArray(snapshot))
+      throw new AttemptClientError('PROTOCOL_ERROR', 'inspect', false)
+    const { state, approval, targets } = snapshot as JsonObject
+    if (state === 'unreviewed') throw new AttemptClientError('REVIEW_REQUIRED', 'inspect', false)
+    if (
+      typeof approval !== 'string' ||
+      !/^sha256:[0-9a-f]{64}$/.test(approval) ||
+      !Array.isArray(targets)
+    )
+      throw new AttemptClientError('PROTOCOL_ERROR', 'inspect', false)
+    const matches = targets.flatMap((entry: JsonValue) => {
+      if (
+        entry === null ||
+        typeof entry !== 'object' ||
+        Array.isArray(entry) ||
+        typeof (entry as JsonObject).target !== 'string'
+      )
+        throw new AttemptClientError('PROTOCOL_ERROR', 'inspect', false)
+      const selector = (entry as { target: string }).target
+      const match = explicit
+        ? selector === target
+        : selector === `binding:${target}` ||
+          (selector.startsWith('flow:') && selector.slice(5).split('/').at(-1) === target)
+      return match ? [selector] : []
+    })
+    const selected = matches[0]
+    if (selected === undefined) throw new AttemptClientError('TARGET_NOT_FOUND', 'inspect', false)
+    if (matches.length > 1) throw new AttemptClientError('TARGET_AMBIGUOUS', 'inspect', false)
+
+    const joined = await client.run(
+      {
+        expectedApproval: approval,
+        target: selected,
+        input,
+        files: [],
+        constraints: { durationMs, resultBytes: 1_048_576, artifactBytes: 0 },
+        outputIntent: { packet: false, receive: [] },
+      },
+      { ...call, ...(persist === undefined ? {} : { persist }) },
+    )
+    const { ticket, requestDigest } = joined.prepared
+    const recovery = {
+      ticket,
+      requestDigest,
+      receipt: joined.receipt,
+      observation: joined.observation,
+    }
+    try {
+      const retained = await client.result({ ticket }, call)
+      const observed = retained.observation
+      if (
+        (!observed.receipt && observed.dispatch === 'not-dispatched') ||
+        (observed.receipt && !sameAcceptance(joined.receipt, observed.receipt)) ||
+        (joined.observation?.terminal &&
+          observed.identity === 'accepted' &&
+          (!isDeepStrictEqual(joined.observation.terminal, observed.terminal) ||
+            joined.observation.cleanup !== observed.cleanup))
+      )
+        throw new AttemptClientError('PROTOCOL_ERROR', 'result', true)
+      const result = {
+        ...retained,
+        role: joined.role,
+        get recovery() {
+          return recovery
+        },
+      }
+      return Object.defineProperty(result, 'recovery', { enumerable: false })
+    } catch (error) {
+      rethrowWithRecovery(error, recovery)
+    }
   }
 }

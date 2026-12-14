@@ -165,6 +165,27 @@ try {
 
   const executable = join(installed, 'bin', 'jig')
   const command = join(consumer, 'node_modules', '.bin', 'jig')
+  const application = join(consumer, 'application.mjs')
+  await writeFile(
+    application,
+    `
+import assert from 'node:assert/strict'
+import { AttemptClientError, Jig } from '@jigging/jig/client'
+
+process.env.PATH = ''
+await assert.rejects(new Jig().run('hello', { input: 'Ada' }), error =>
+  error instanceof AttemptClientError &&
+  error.code === 'REVIEW_REQUIRED' &&
+  error.operation === 'inspect' &&
+  error.uncertain === false &&
+  error.recovery === undefined,
+)
+`,
+  )
+  await run(
+    [process.env.FLOW_NODE ?? process.env.JIG_AUTHORING_NODE_PATH ?? 'node', application],
+    consumer,
+  )
   await checkInstalledDisplay({
     consumer,
     installed,

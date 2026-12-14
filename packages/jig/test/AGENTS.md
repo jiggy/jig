@@ -42,6 +42,15 @@ It checks approved phrase lookup against changed working descriptions and verifi
 It reopens a saved greeting result and checks that the result-only invocation reserves no artifact bytes.
 It runs the generated greeting test and both roster tests using the installed CLI.
 
+It runs the Node greeting through the npm client export from the project directory.
+Check the accepted target, outcome, retained message, cleanup, and native residue.
+
+`portable/attempt-client.test.ts` checks target ambiguity, approval changes,
+durable persistence, and observer status through executable protocol peers.
+It checks recovery when submission or result delivery loses its connection.
+`package-smoke.ts` checks refusal in an unreviewed Node project.
+The call selects the executable from its own npm installation.
+
 `host/installed-shared-binding-wiring.test.ts` runs the standalone publishing consumer on its frozen Jig archive.
 The consumer reviews a shared producer, isolates the offer edit, and checks book and direct routes.
 The wrong-scope case must fail the preserved book assertion after an otherwise successful Run.
