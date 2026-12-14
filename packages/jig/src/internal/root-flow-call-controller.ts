@@ -555,11 +555,7 @@ async function executePreparedChild(
     failurePhase = 'settlement'
     const fence = await component.enforcement
     await recoverDescendants(input, lifecycle, selected)
-    const admitted = await admitOperationResult(
-      input.packageStoreRoot,
-      selected.request.package,
-      provisional,
-    )
+    const admitted = admitOperationResult(inspected, provisional)
     knownResult = true
     const forwarded =
       admitted.status === 'succeeded' && childContext !== undefined
@@ -855,20 +851,11 @@ function specialistDispatcher(
   }
 }
 
-async function admitOperationResult(
-  store: PrivateFileLocation,
-  reference: Parameters<typeof captureStoredPackage>[1],
+function admitOperationResult(
+  inspected: InspectedPackage,
   provisional: RunHostTerminal,
-): Promise<RunHostOperationTerminal> {
-  let admitted = provisional
-  if (provisional.status === 'succeeded') {
-    const captured = await captureStoredPackage(store, reference)
-    try {
-      admitted = admitPrivatePackageResult(await inspectCapturedPackage(captured), provisional)
-    } finally {
-      await captured.dispose()
-    }
-  }
+): RunHostOperationTerminal {
+  const admitted = admitPrivatePackageResult(inspected, provisional)
   if (admitted.status === 'succeeded') {
     return Object.freeze({ status: 'succeeded' as const, result: admitted.result })
   }

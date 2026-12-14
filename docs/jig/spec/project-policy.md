@@ -1136,6 +1136,9 @@ carries one JSON/0 input and returns that child's complete JSON/0 Run result;
 there is no argument or response channel for target selection, settings,
 attachments, or host authority.
 
+Jig validates child inputs and successful results against the same captured
+invocation contract when the package declares one.
+
 Each child starts in a fresh Run/0 context with its own scratch directory,
 the selected target's own settings and slots, and only explicitly mapped attachments.
 A direct Flow child has empty settings and its own reviewed routes resolved
