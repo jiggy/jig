@@ -53,13 +53,14 @@ Review this change before invoking `binding:agent` or `binding:mixed`:
 jig review --allow-resolution-network
 ```
 
-The initial selection leaves Agent routes outside review. After enabling them,
-review checks the selected client even if you plan to run the code Binding.
-An unavailable selected client stops new approval. Mixed still requires its
-Agent route when a particular input takes its code branch.
-Use `jig review --agent CLIENT --allow-resolution-network` to propose another
-installed client (`codex` or `claude`) for that review. Source stays
-unchanged; repeat the flag on later reviews or edit the Binding for a lasting choice.
+Review checks the selected client after you enable the Agent routes.
+If the client is unavailable, review marks `binding:agent` and `binding:mixed` unavailable.
+You can approve the complete revision and run the independent `binding:code`.
+The mixed Binding requires a ready Agent route even for input that would take its code branch.
+
+To switch clients, edit the pin in `bindings/model.ts` and review again.
+After repairing the selected client, review again to enable the affected Bindings.
+See [Agent client troubleshooting](https://jig.md/reference/troubleshooting#agent-client-check-fails).
 
 Now use different headings and a different column order:
 

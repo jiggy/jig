@@ -1,14 +1,14 @@
 import { afterEach, describe, expect, test } from 'bun:test'
-import { chmod, mkdir, rename, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import {
   privateAcpAgentRuntime,
   revalidatePrivateAcpAgentProvider,
 } from '../../src/internal/acp-agent-provider.js'
+import { isExpectedAcpRefusal } from '../../src/internal/acp-setup-diagnostics.js'
 import {
   openPrivateCodexAgentProvider,
   PrivateCodexExecutableUnavailableError,
-  PrivateCodexLoginUnavailableError,
   PrivateCodexSandboxUnavailableError,
 } from '../../src/internal/codex-agent-provider.js'
 import { openPrivateInstalledBunHost } from '../../src/internal/installed-bun-host.js'
@@ -196,7 +196,7 @@ describe('private native Codex Agent provider', () => {
     )
   }
   test('preserves unsupported subscription layout diagnostics through native resource selection', async () => {
-    const fixture = await files('/var/tmp')
+    const fixture = await files()
     const codexHome = join(fixture.root, 'private-auth-home')
     await mkdir(codexHome)
     const source = credentialValue('private-account-canary', 'private-access-canary', {
@@ -209,7 +209,8 @@ describe('private native Codex Agent provider', () => {
       'private-field-canary': 'private-value-canary',
     })
     const path = join(codexHome, 'auth.json')
-    await writeFile(path, JSON.stringify(source), { mode: 0o600 })
+    const sourceText = JSON.stringify(source)
+    await writeFile(path, sourceText, { mode: 0o600 })
     const host = await openPrivateInstalledBunHost(installedBunLocation, {
       CODEX_HOME: codexHome,
       CODEX_PATH: fixture.executablePath,
@@ -218,7 +219,7 @@ describe('private native Codex Agent provider', () => {
       await selectCodex(host)
       throw new Error('Unsupported subscription layout unexpectedly qualified')
     } catch (error) {
-      expect(error).toMatchObject({ code: 'PROJECT_ACP_CODEX_LOGIN_LAYOUT', expected: false })
+      expect(error).toMatchObject({ code: 'PROJECT_ACP_CODEX_LOGIN_LAYOUT', expected: true })
       for (const privateValue of [
         path,
         source.tokens.access_token,
@@ -231,8 +232,10 @@ describe('private native Codex Agent provider', () => {
         'private-value-canary',
       ]) {
         expect(String(error)).not.toContain(privateValue)
+        expect(JSON.stringify(error)).not.toContain(privateValue)
       }
     }
+    expect(await readFile(path, 'utf8')).toBe(sourceText)
   })
   test('selects the Codex subscription by default and an explicit Responses API', async () => {
     const fixture = await files()
@@ -355,12 +358,15 @@ describe('private native Codex Agent provider', () => {
         OPENAI_MODEL: 'provider/test-model',
       }),
     ).rejects.toMatchObject({ stage: 'api' })
-    await expect(
-      openPrivateCodexAgentProvider(installedBunLocation.releaseRoot, {
+    const missingLogin: unknown = await openPrivateCodexAgentProvider(
+      installedBunLocation.releaseRoot,
+      {
         CODEX_HOME: join(fixture.root, 'missing-home'),
         CODEX_PATH: fixture.executablePath,
-      }),
-    ).rejects.toBeInstanceOf(PrivateCodexLoginUnavailableError)
+      },
+    ).catch((error: unknown) => error)
+    expect(missingLogin).toMatchObject({ stage: 'login' })
+    expect(isExpectedAcpRefusal(missingLogin)).toBe(true)
     const unavailable = await openPrivateInstalledBunHost(installedBunLocation, {
       CODEX_HOME: join(fixture.root, 'missing-home'),
       CODEX_PATH: fixture.executablePath,

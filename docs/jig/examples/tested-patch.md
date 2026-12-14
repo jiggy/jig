@@ -27,14 +27,16 @@ Keep the example's declared dependencies and supplied acceptance cases.
 
 The example declares the ACP Agent dependency and keeps an unpinned
 native grant in `bindings/agent.ts`. [Choose your client](../build/agents.md#switching)
-during interactive review, or use `--agent codex|claude` in automation.
+during interactive review, or use `--agent codex|claude` or `JIG_AGENT_PREFERENCE` in automation.
 The `defaultProviders` map selects that Binding for the Agent Run contract.
 To require a particular client for a specialist, pin it explicitly in source.
 
 Inspect `issue.json`, `bindings/specialist.ts`, and `flows/read-project/logs-cases.json`.
 Review prepares the declared dependencies.
 The resolution flag permits dependency-selected network requests before approval.
-If the selected client is unavailable, review stops before new approval.
+
+If the selected client is unavailable, review marks the repair entrypoint unavailable.
+After repairing the client, review again to enable the entrypoint.
 See [Agent client troubleshooting](../reference/troubleshooting.md#agent-client-check-fails).
 Run from the example directory:
 

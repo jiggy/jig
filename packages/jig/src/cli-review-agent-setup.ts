@@ -222,9 +222,7 @@ export function renderReviewAgentSelections(
     ...(agent !== undefined || preference === undefined
       ? []
       : [
-          report.usedPreference
-            ? `  ${CLIENT_NAMES[preference]} is selected for unpinned ACP policies from ${PRIVATE_AGENT_PREFERENCE_ENV}.`
-            : `  ${PRIVATE_AGENT_PREFERENCE_ENV} selects ${CLIENT_NAMES[preference]} for future reviews with unpinned ACP policies.`,
+          `  ${CLIENT_NAMES[preference]} is selected for unpinned ACP policies from ${PRIVATE_AGENT_PREFERENCE_ENV}.`,
         ]),
     '  Captured source and effective clients:',
   ]

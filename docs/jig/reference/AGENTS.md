@@ -23,7 +23,7 @@ Distinguish review-wide preparation counts from per-package output allowances an
 Explain how the fixed review byte limit accounts for shared prepared captures and separate execution layouts.
 Count diagnostics report a lower bound, since review stops at the first rejected preparation.
 Do not create a separate page for one exceptional diagnostic.
-Document `JIG_AGENT_PREFERENCE` in Agent settings, including precedence and revocation.
+Document `JIG_AGENT_PREFERENCE` in Agent settings, including its scope, precedence, valid values and revocation.
 Explain how to identify ready workflows after a known Agent setup refusal.
 
 ## Work Guidance

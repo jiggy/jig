@@ -6,6 +6,7 @@ import {
   privateAcpAgentRuntime,
   revalidatePrivateAcpAgentProvider,
 } from '../../src/internal/acp-agent-provider.js'
+import { isExpectedAcpRefusal } from '../../src/internal/acp-setup-diagnostics.js'
 import { openPrivateClaudeAgentProvider } from '../../src/internal/claude-agent-provider.js'
 import { openPrivateCodexAgentProvider } from '../../src/internal/codex-agent-provider.js'
 import {
@@ -226,13 +227,13 @@ if (process.platform === 'darwin') {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'jig-codex-expired-')))
     try {
       const source = await writeSyntheticSubscription(root, Date.now() - 60_000)
-      await expect(
-        openPrivateCodexAgentProvider(
-          installedBunLocation.releaseRoot,
-          { CODEX_PATH: selected, CODEX_HOME: root },
-          root,
-        ),
-      ).rejects.toThrow('Codex file-backed login is unavailable')
+      const failure: unknown = await openPrivateCodexAgentProvider(
+        installedBunLocation.releaseRoot,
+        { CODEX_PATH: selected, CODEX_HOME: root },
+        root,
+      ).catch((error: unknown) => error)
+      expect(failure).toMatchObject({ stage: 'login' })
+      expect(isExpectedAcpRefusal(failure)).toBe(true)
       expect(await readFile(join(root, 'auth.json'), 'utf8')).toBe(source)
     } finally {
       await rm(root, { recursive: true, force: true })

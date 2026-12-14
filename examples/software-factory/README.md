@@ -13,7 +13,7 @@ whether to apply, merge, or release any patch.
 With Jig installed on a [supported host](https://jig.md/start/), configure and
 authenticate a native client through [Choose an Agent](https://jig.md/build/agents).
 The inline native policy in `bindings/agent.ts` selects Codex as an example.
-Edit that Binding and review again for a lasting client preference. Inspect
+To switch clients, edit the pin in that Binding and review again. Inspect
 `batch.json`, `bindings/single-pass.ts`, `bindings/checked-correction.ts`, and
 the two named case files under `flows/factory/`. For an HTTP Agent route, follow the package and
 Binding setup in the [Agent method guide](../../docs/jig/build/agent-method.md).
@@ -24,13 +24,8 @@ jig review --allow-resolution-network
 jig run
 ```
 
-To propose a different installed client for this review, use
-`jig review --agent CLIENT --allow-resolution-network`, where `CLIENT` is
-`codex` or `claude`. Review shows the effective client before approval;
-it leaves the Binding unchanged. Repeat `--agent CLIENT` on later reviews, or
-edit the Binding for a lasting choice. Without the argument, later review
-proposes the source client again. Normal `jig run` uses the approved client and
-code; failed review keeps the previous approval.
+If the selected client is unavailable, review marks the factory entrypoint unavailable.
+After repairing the client, review again to enable the entrypoint.
 
 The reviewed `entrypoint` in `jig.ts` selects the factory, `batch.json`, the
 `fixtures` source tree and an eight-minute deadline. Jig chooses a fresh packet

@@ -363,6 +363,11 @@ test('installed greeting and Agent initialization create ordinary editable files
         `client: ${JSON.stringify(client)}`,
       )
       expect(await readFile(join(project, 'jig.ts'), 'utf8')).toContain('defaultProviders:')
+      const readme = await readFile(join(project, 'README.md'), 'utf8')
+      expect(readme).toContain(
+        'To switch the pinned client, edit `client` in `bindings/agent.ts` and review again.',
+      )
+      expect(readme).toContain('The `--agent` option applies to unpinned grants.')
     } else {
       const readme = await readFile(join(project, 'README.md'), 'utf8')
       expect(readme).toContain('jig check')

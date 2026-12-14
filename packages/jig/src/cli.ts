@@ -94,6 +94,7 @@ import { PrivateAttemptError } from './internal/prepared-attempt-store.js'
 import { privateProfileSpan } from './internal/private-profile.js'
 import {
   PRIVATE_AGENT_PREFERENCE_ENV,
+  PRIVATE_AGENT_PREFERENCE_HINT,
   type PrivateAgentReadinessReport,
 } from './internal/review-agent-setup.js'
 import { PrivateRootRunFiles } from './internal/root-run-files.js'
@@ -3648,15 +3649,10 @@ export function renderFailure(error: unknown, runtime: Pick<CliRuntime, 'writeEr
       PROJECT_JIG_VERSION_MISMATCH: error.message,
       PROJECT_JIG_REQUIREMENT_INVALID: error.message,
       ...ACP_SETUP_HINTS,
-      PROJECT_AGENT_OVERRIDE_PROFILE:
-        'this ACP policy names an authentication profile for a specific native client. Edit and review that Binding slot and its operator-selected profile before switching clients; --agent does not translate authentication profiles',
-      PROJECT_AGENT_OVERRIDE_MODEL:
-        'this ACP policy pins a model. Review its model and client together at the indicated Binding slot, following any grant:name selector to its JSON policy; --agent never translates or drops a model pin',
-      PROJECT_AGENT_OVERRIDE_RETENTION:
-        'this ACP policy requires retained Codex sessions. Review the indicated Binding slot, following any grant:name selector to its JSON policy; --agent preserves session requirements',
       PROJECT_AGENT_OVERRIDE_UNUSED:
         '--agent selects unpinned ACP grants, or affirms a matching pinned client without changing it. Use the pinned client or omit --agent',
       PROJECT_AGENT_SELECTION_REQUIRED: `an unpinned ACP grant needs an operator choice. Review interactively, specify --agent codex or --agent claude, or set ${PRIVATE_AGENT_PREFERENCE_ENV}`,
+      PROJECT_AGENT_PREFERENCE_INVALID: PRIVATE_AGENT_PREFERENCE_HINT,
       ...EVALUATOR_HINTS,
       AUTHORING_STALE:
         'run jig review --generate-contracts to refresh the authored contract before review',

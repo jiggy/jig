@@ -124,8 +124,8 @@ execution evidence.
 
 - CLI review and SDK planning share per-target Agent availability. Project
   policy owns precedence and retained evidence. CLI experience owns selected
-  setup diagnostics and approval presentation. An operator preference affects
-  unpinned slots in future reviews and adds no launch authority.
+  setup diagnostics and approval presentation. Consult the operator preference
+  only for a selected unpinned slot without an explicit review choice.
 
 - CLI syntax themes and shell selection belong in `cli-experience.md`. Keep
   heading emphasis at least as strong as subordinate details, including expanded

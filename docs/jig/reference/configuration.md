@@ -115,6 +115,9 @@ For client-check failures, use [troubleshooting](./troubleshooting.md#agent-clie
 
 `JIG_AGENT_PREFERENCE` selects a native client for unpinned ACP slots across reviews in your operator environment.
 `--agent` takes precedence for one review. An explicit source pin takes precedence for its slot.
+Jig checks the value only when a selected slot needs a client and you omit `--agent`.
+If that check fails, set the value to `codex` or `claude`, unset it, or pass `--agent` for this review.
+
 To revoke the preference, unset it and remove it from any shell startup configuration that sets it.
 Approved Runs keep their exact reviewed client. See [client switching](../build/agents.md#switching).
 

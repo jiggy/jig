@@ -55,8 +55,8 @@ These links locate module rules. All selected domain requirements still apply.
 - `private-acp-resources.ts` captures operator configuration before project
   loading and resolves only each target's exact granted clients. Selected
   runtime identities enter the recipe and review. Launch revalidates their bytes
-  and authentication. SDK unavailable clients retain per-target readiness. CLI
-  review's typed selected-ACP refusal stops before avoidable target preparation.
+  and authentication. CLI and SDK planning retain per-target readiness.
+  A known prerequisite refusal skips execution preparation for affected targets.
   Reject native destinations under sandbox-reserved paths during selection with
   the closed location diagnostic.
 

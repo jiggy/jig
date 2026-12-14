@@ -19,9 +19,9 @@ These links locate module rules. All selected domain requirements still apply.
 
 The default ACP grant omits `client` to delegate the choice to the operator
 at review. It is source policy data, not an executable client. Interactive
-review prompts after source capture and before qualification, while
-noninteractive review requires `--agent codex|claude`. The effective
-client is recorded in the lock and never selected again at Run time.
+review prompts after source capture and before qualification when no choice is set.
+Noninteractive review of unpinned grants requires `--agent codex|claude` or `JIG_AGENT_PREFERENCE`.
+The lock records the effective client for Runs.
 
 Unpinned grants can require reasoning effort. Model, authentication profile and
 native retention require an explicit client. Explicit pins

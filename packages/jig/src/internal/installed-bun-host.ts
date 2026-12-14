@@ -1,4 +1,3 @@
-import { ProjectAdministrationError } from '../administration/project.js'
 import type { NativeAcpClient } from '../project/grants.js'
 import { DEPENDENCY_PREPARATION_LIMIT_POLICY } from '../project/limits.js'
 import type { PrivateInspectionEnvironmentCheck } from './activation-admission-store.js'
@@ -86,15 +85,7 @@ export async function openPrivateInstalledBunHost(
       ),
     ),
     runTimeoutMs: PRIVATE_DEFAULT_ROOT_RUN_TIMEOUT_MS,
-    readAgentPreference: () => {
-      const preference = operatorEnvironment[PRIVATE_AGENT_PREFERENCE_ENV]
-      if (preference === undefined || preference === 'codex' || preference === 'claude')
-        return preference
-      throw new ProjectAdministrationError(
-        'INVALID_REQUEST',
-        `${PRIVATE_AGENT_PREFERENCE_ENV} must be codex or claude. Unset it to clear your Agent preference.`,
-      )
-    },
+    readAgentPreference: () => operatorEnvironment[PRIVATE_AGENT_PREFERENCE_ENV],
     detectAgentAlternatives: (selected: readonly NativeAcpClient[]) =>
       privateDetectedAgentAlternatives(operatorEnvironment, projectDirectory, selected),
     acpResources: openPrivateAcpResources(

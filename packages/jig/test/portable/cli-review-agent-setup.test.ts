@@ -385,7 +385,7 @@ describe('review-only client selection disclosure', () => {
     expect(text).toContain('normal exact approval still applies')
   })
   test('shows an operator preference and the effect of an explicit one-review choice', () => {
-    const value = { ...selected(), preference: 'codex' as const, usedPreference: true as const }
+    const value = { ...selected(), preference: 'codex' as const }
     expect(renderReviewAgentSelections(value, { details: false })).toContain(
       'Codex is selected for unpinned ACP policies from JIG_AGENT_PREFERENCE',
     )

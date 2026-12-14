@@ -377,7 +377,7 @@ verification. A local HTTP server is not an accepted native Codex endpoint.
 The current adapter supplies a short-lived credential to the contained client.
 It does not give it your full authentication store or refresh credentials.
 
-If review rejects the selected client, follow [client-check troubleshooting](../reference/troubleshooting.md#agent-client-check-fails).
+If review marks a target unavailable, follow [client-check troubleshooting](../reference/troubleshooting.md#agent-client-check-fails).
 
 ## Continue a conversation
 
@@ -416,8 +416,8 @@ An explicit `--agent` takes precedence for that review.
 
 A method can pin `client` in its Binding or a named grant.
 Keep compatible models and native session requirements with their pins.
+To switch a pinned client, edit the pin and review the changed resources.
 The approved lock retains concrete clients.
-To switch them, review and approve the changed resources.
 
 If a selected client is missing, review shows its blocked targets.
 You can approve the complete revision and run its independent ready targets.

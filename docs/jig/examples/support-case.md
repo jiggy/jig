@@ -26,7 +26,7 @@ cd examples/support-case
 ```
 
 The inline policy in `bindings/agent.ts` selects Codex as an editable example choice.
-Edit that Binding for a lasting choice, or use an explicit [review client selection](../build/agents.md#switching).
+To switch clients, edit the pin in that Binding and review again.
 The included dependency and `jig.ts` default supply that Agent to the assessor.
 
 ## Run a case
@@ -38,7 +38,8 @@ jig review --allow-resolution-network
 jig run
 ```
 
-If the selected client is unavailable, review stops before approval.
+If the selected client is unavailable, review marks the assessment entrypoint unavailable.
+After repairing the client, review again to enable the entrypoint.
 See [Agent client troubleshooting](../reference/troubleshooting.md#agent-client-check-fails).
 
 The entrypoint supplies the fixture and two-minute deadline. This result-only

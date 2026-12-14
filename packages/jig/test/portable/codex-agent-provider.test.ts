@@ -161,7 +161,7 @@ describe('private native Codex Agent provider', () => {
       )
       expect(failure).toBeInstanceOf(PrivateAcpSetupError)
       expect(failure).toMatchObject({ stage: 'login-layout' })
-      expect(isExpectedAcpRefusal(failure)).toBe(false)
+      expect(isExpectedAcpRefusal(failure)).toBe(true)
       for (const privateValue of [
         path,
         canonical.tokens.access_token,
@@ -196,9 +196,11 @@ describe('private native Codex Agent provider', () => {
         { mode: 0o600 },
       )
 
-      await expect(projectPrivateCodexSubscriptionCredential(path)).rejects.toThrow(
-        'Codex subscription credential is invalid',
+      const failure: unknown = await projectPrivateCodexSubscriptionCredential(path).catch(
+        (error: unknown) => error,
       )
+      expect(failure).toMatchObject({ stage: 'login' })
+      expect(isExpectedAcpRefusal(failure)).toBe(true)
     })
   }
   for (const field of ['access_token', 'account_id', 'id_token', 'refresh_token'] as const) {
@@ -213,9 +215,11 @@ describe('private native Codex Agent provider', () => {
       delete tokens[field]
       await writeFile(path, JSON.stringify({ ...source, tokens }), { mode: 0o600 })
 
-      await expect(projectPrivateCodexSubscriptionCredential(path)).rejects.toThrow(
-        'Codex subscription credential is invalid',
+      const failure: unknown = await projectPrivateCodexSubscriptionCredential(path).catch(
+        (error: unknown) => error,
       )
+      expect(failure).toMatchObject({ stage: 'login' })
+      expect(isExpectedAcpRefusal(failure)).toBe(true)
     })
   }
   for (const invalid of [
@@ -247,9 +251,14 @@ describe('private native Codex Agent provider', () => {
       if (invalid === 'hard-link') await link(path, join(root, 'hardlinked-auth.json'))
       if (invalid === 'oversized') await writeFile(path, sourceText.padEnd(64 * 1024))
 
-      await expect(projectPrivateCodexSubscriptionCredential(selectedPath)).rejects.toThrow(
-        'Codex subscription credential is invalid',
+      const failure = await projectPrivateCodexSubscriptionCredential(selectedPath).then(
+        () => {
+          throw new Error('An unsafe credential file was accepted')
+        },
+        (error: unknown) => error,
       )
+      expect(failure).toMatchObject({ message: 'Codex subscription credential is invalid' })
+      expect(isExpectedAcpRefusal(failure)).toBe(false)
     })
   }
   for (const [description, metadata] of sourceMetadataCases.slice(1)) {

@@ -1002,6 +1002,8 @@ The environment variable accepts `codex` or `claude`.
 The operator can export it for later reviews and unset it to revoke the preference.
 Jig displays its use and does not infer a preference from any earlier approval.
 A one-review `--agent` takes precedence over the environment variable.
+Jig reads the preference only when a selected ACP slot needs a client and the review has no explicit operand.
+If the preference is set to any other value, planning reports `PROJECT_AGENT_PREFERENCE_INVALID` at that slot.
 
 The choice binds only existing unpinned ACP grant routes. Optional recovery
 slots without a binding remain unbound and gain no authority. Explicitly

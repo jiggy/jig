@@ -5,6 +5,7 @@ import type { RunTargetIdentity } from '../project/package-project.js'
 export type { PrivateAgentSourceLocation } from '../project/agent-source-location.js'
 
 export const PRIVATE_AGENT_PREFERENCE_ENV = 'JIG_AGENT_PREFERENCE'
+export const PRIVATE_AGENT_PREFERENCE_HINT = `Set ${PRIVATE_AGENT_PREFERENCE_ENV} to codex or claude. Unset it to clear the preference. Use --agent codex or --agent claude to select a client for one review.`
 
 export interface PrivateAgentGrantRecipient {
   readonly binding: string
@@ -40,8 +41,8 @@ export interface PrivateAgentReadinessIssue {
 export interface PrivateAgentReadinessReport {
   /** The availability facts survive omission of every presentation row. */
   readonly selectedAcpUnavailable: boolean
+  /** Present only when this review selected an unpinned client from the preference. */
   readonly preference?: NativeAcpClient
-  readonly usedPreference?: true
   readonly readyTargets?: number
   readonly unavailableTargets?: number
   readonly entrypoint?: {

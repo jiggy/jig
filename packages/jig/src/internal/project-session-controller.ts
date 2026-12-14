@@ -97,7 +97,10 @@ import {
   openPrivateProjectSessionOwner,
   type PrivateProjectSessionOwner,
 } from './project-session-owner.js'
-import type { PrivateAgentReadinessReport } from './review-agent-setup.js'
+import {
+  PRIVATE_AGENT_PREFERENCE_HINT,
+  type PrivateAgentReadinessReport,
+} from './review-agent-setup.js'
 import {
   attachPrivateRootAdministrationController,
   type PrivateRootAdministrationController,
@@ -126,7 +129,7 @@ export interface PrivateProjectSessionHost {
   readonly allowResolutionNetwork?: boolean
   readonly onAgentReadiness?: (report: PrivateAgentReadinessReport) => void
   readonly agentOverride?: NativeAcpClient
-  readonly readAgentPreference?: () => NativeAcpClient | undefined
+  readonly readAgentPreference?: () => string | undefined
   readonly onAgentSelection?: () => Promise<NativeAcpClient | undefined>
   readonly detectAgentAlternatives?: (
     selected: readonly NativeAcpClient[],
@@ -422,8 +425,6 @@ function createSession(
       let preparationBudget: PrivateBunPreparationBudget | undefined
       let dependencyPolicy: PrivateResolvedDependencyPreparationLimits | undefined
       try {
-        const agentPreference =
-          host.agentOverride === undefined ? host.readAgentPreference?.() : undefined
         const sourceRoots =
           host.sourceRoots === undefined ? undefined : Object.freeze([...host.sourceRoots])
         let operatorLimits: ReturnType<typeof capturePrivateDependencyPreparationLimitEnvironment>
@@ -529,7 +530,9 @@ function createSession(
               }
             },
             ...(host.agentOverride === undefined ? {} : { agentOverride: host.agentOverride }),
-            ...(agentPreference === undefined ? {} : { agentPreference }),
+            ...(host.readAgentPreference === undefined
+              ? {}
+              : { readAgentPreference: host.readAgentPreference }),
             ...(host.onAgentSelection === undefined
               ? {}
               : { onAgentSelection: host.onAgentSelection }),
@@ -679,7 +682,6 @@ function createSession(
                   failures: resourceFailures,
                   featureFailures,
                   alternatives,
-                  preference: agentPreference,
                 }),
               )
             }
@@ -1189,16 +1191,19 @@ export function projectError(
       isCandidateDiagnosticCode(error.code)
     ) {
       try {
+        const candidateMessage = [
+          'AUTHORING_COMPILE',
+          'PACKAGE_FLOW_IMPORT_OUTSIDE_CAPTURE',
+          'PROJECT_JIG_VERSION_MISMATCH',
+          'PROJECT_JIG_REQUIREMENT_INVALID',
+        ].includes(error.code)
+          ? error.message
+          : 'project candidate is invalid'
         return new ProjectAdministrationError(
           'INVALID_CANDIDATE',
-          [
-            'AUTHORING_COMPILE',
-            'PACKAGE_FLOW_IMPORT_OUTSIDE_CAPTURE',
-            'PROJECT_JIG_VERSION_MISMATCH',
-            'PROJECT_JIG_REQUIREMENT_INVALID',
-          ].includes(error.code)
-            ? error.message
-            : 'project candidate is invalid',
+          error.code === 'PROJECT_AGENT_PREFERENCE_INVALID'
+            ? PRIVATE_AGENT_PREFERENCE_HINT
+            : candidateMessage,
           {
             code: error.code,
             path: error.path,
@@ -1388,10 +1393,8 @@ function isCandidateDiagnosticCode(code: string): boolean {
       'PACKAGE_SYMLINK',
       'PROJECT_FLOW_COLLISION',
       'PROJECT_FLOW_MODE_UNSUPPORTED',
-      'PROJECT_AGENT_OVERRIDE_MODEL',
-      'PROJECT_AGENT_OVERRIDE_PROFILE',
-      'PROJECT_AGENT_OVERRIDE_RETENTION',
       'PROJECT_AGENT_OVERRIDE_UNUSED',
+      'PROJECT_AGENT_PREFERENCE_INVALID',
       'PROJECT_AGENT_SELECTION_REQUIRED',
     ].includes(code)
   )

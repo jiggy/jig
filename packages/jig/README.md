@@ -266,7 +266,8 @@ specific installation. Review shows the resolved executable; project-local
 binaries are excluded from implicit discovery. See [Choose an Agent](https://jig.md/build/agents)
 for supported installations and authentication.
 Keep a simple ACP policy inline in its Binding.
-Use `jig review --agent codex` for one review or export `JIG_AGENT_PREFERENCE=codex` for later reviews.
+For unpinned grants, use `jig review --agent codex` for one review.
+Export `JIG_AGENT_PREFERENCE=codex` to reuse the choice across reviews.
 Unset the variable to clear the preference.
 Explicit source pins take precedence for their slots.
 Review shows missing prerequisites and affected targets before approval.
