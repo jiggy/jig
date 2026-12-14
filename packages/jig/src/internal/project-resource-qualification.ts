@@ -1,6 +1,6 @@
 import { unavailable } from '../diagnostics.js'
 import { parseProjectEntrypoint } from '../project/entrypoint.js'
-import type { AcpGrant, NativeAcpClient } from '../project/grants.js'
+import type { NativeAcpClient } from '../project/grants.js'
 import type { PrivateActivationRequest } from '../project/package-resolution.js'
 import type { PrivateRetainedPackageProject } from '../project/retained-project.js'
 import { privateActivationTargetKey } from './activation-planning.js'
@@ -140,7 +140,6 @@ export async function privateAgentReadinessReport(input: {
   readonly failures: ReadonlyMap<string, PrivateRuntimeReadinessFailure>
   readonly featureFailures: ReadonlyMap<string, string>
   readonly alternatives?: readonly NativeAcpClient[]
-  readonly preference?: NativeAcpClient | undefined
 }): Promise<PrivateAgentReadinessReport> {
   const { aggregate } = input
   const bindings = new Map(aggregate.bindings.map((binding) => [binding.id, binding]))
@@ -296,8 +295,9 @@ export async function privateAgentReadinessReport(input: {
       : parseProjectEntrypoint(aggregate.linked.entrypoint).target
   const base = {
     selectedAcpUnavailable: observedIssues > 0,
-    ...(input.preference === undefined ? {} : { preference: input.preference }),
-    ...(aggregate.usedAgentPreference ? { usedPreference: true as const } : {}),
+    ...(aggregate.usedAgentPreference && aggregate.agentOverride !== undefined
+      ? { preference: aggregate.agentOverride }
+      : {}),
     ...(primaryIssue === undefined ? {} : { primaryIssue }),
     observedIssues,
     observedPolicyGroups: groups.size,

@@ -88,16 +88,14 @@ authored examples, not independent consumer evidence or promoted Starters.
   Use a named JSON grant for intentionally shared or independently managed
   policy. Discover grants only when selected policies need them.
 
-  Review never edits ACP source. `jig review --agent CLIENT` (`codex` or `claude`) proposes one client for every selected ACP policy through normal
-  qualification and approval. It preserves turn allowances and refuses
-  cross-client model pins or incompatible retention. Source stays unchanged:
-  repeat the argument on each review or edit the Binding for a lasting choice. A
-  later review without the argument proposes the source clients again. Failed
-  review retains the earlier approved client and code.
+  `jig review --agent CLIENT` chooses a client for unpinned ACP slots for one review.
+  `JIG_AGENT_PREFERENCE` supplies the choice for those slots when the operand is absent.
+  Edit the owning policy and review again to switch a pinned client.
+  Runs use the exact clients in the approved revision.
 
-  Normal Run uses approved choices. A selected unavailable ACP resource stops
-  project review, including projects with a ready code entrypoint. Source edits
-  never authorize execution. Every example supplies a complete reviewed
+  A known ACP prerequisite refusal marks the affected targets and their selected dependents unavailable.
+  Independent ready targets remain usable after ordinary approval.
+  Every example supplies a complete reviewed
   entrypoint without output naming. Writable targets receive fresh temporary
   packets through ordinary host defaults. Result-only targets return stdout
   unless the operator chooses `--out`.

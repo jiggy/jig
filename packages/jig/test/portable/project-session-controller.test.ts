@@ -880,9 +880,6 @@ describe('private finite project session', () => {
       'CONTRACT_FIELD',
       'CONTRACT_LIMIT',
       'CONTRACT_REFERENCE',
-      'PROJECT_AGENT_OVERRIDE_MODEL',
-      'PROJECT_AGENT_OVERRIDE_PROFILE',
-      'PROJECT_AGENT_OVERRIDE_RETENTION',
       'PROJECT_AGENT_OVERRIDE_UNUSED',
       'PROJECT_AGENT_SELECTION_REQUIRED',
     ]) {
@@ -898,6 +895,26 @@ describe('private finite project session', () => {
         diagnostic: { code, path: 'flows/bad/FLOW.contract.json' },
       })
     }
+    const preference = projectError(
+      new CheckError(
+        'invalid',
+        'PROJECT_AGENT_PREFERENCE_INVALID',
+        'invalid-private-preference',
+        'bindings/model.ts',
+        '/slots/native',
+      ),
+      'plan',
+    ).toJSON()
+    expect(preference).toMatchObject({
+      code: 'INVALID_CANDIDATE',
+      diagnostic: {
+        code: 'PROJECT_AGENT_PREFERENCE_INVALID',
+        path: 'bindings/model.ts',
+        pointer: '/slots/native',
+      },
+    })
+    expect(preference.message).toContain('Set JIG_AGENT_PREFERENCE to codex or claude')
+    expect(JSON.stringify(preference)).not.toContain('invalid-private-preference')
     expect(
       projectError(
         new CheckError('invalid', 'CHANNEL_PRIVATE', 'private detail', 'flows/bad/FLOW.md'),

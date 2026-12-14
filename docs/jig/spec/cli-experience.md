@@ -905,7 +905,10 @@ Declining or interrupting the prompt preserves prior approval.
 Noninteractive reviews and `--yes` require that operand or preference for unpinned ACP slots.
 With neither setting, the diagnostic is `PROJECT_AGENT_SELECTION_REQUIRED` at the affected Binding slot.
 If all selected clients are pinned, a matching `--agent` is an inert confirmation.
-The environment preference applies only to unpinned slots.
+
+Jig reads the preference only for a selected unpinned ACP slot without `--agent`.
+Invalid values produce `PROJECT_AGENT_PREFERENCE_INVALID` at the slot.
+The diagnostic explains how to set a supported value, unset it, or use `--agent`.
 
 The choice changes only the client of unpinned selected ACP policies.
 Explicitly pinned clients, models and native retention requirements remain

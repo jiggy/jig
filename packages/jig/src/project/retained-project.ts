@@ -57,7 +57,7 @@ export interface PrivateRetainedProjectOptions {
   readonly storeRoot: PrivateFileLocation
   readonly evaluator: PrivateAuthorEvaluatorOptions
   readonly agentOverride?: NativeAcpClient
-  readonly agentPreference?: NativeAcpClient
+  readonly readAgentPreference?: () => string | undefined
   readonly onAgentSelection?: () => Promise<NativeAcpClient | undefined>
 }
 
@@ -67,7 +67,7 @@ export interface PrivateRetainedOpenedProjectOptions {
   readonly storeRoot: PrivateFileLocation
   readonly evaluator: PrivateAuthorEvaluatorOptions
   readonly agentOverride?: NativeAcpClient
-  readonly agentPreference?: NativeAcpClient
+  readonly readAgentPreference?: () => string | undefined
   readonly onAgentSelection?: () => Promise<NativeAcpClient | undefined>
   readonly prepareFlow?: PrepareCapturedFlow
   readonly reviewEvaluation?: (
@@ -344,8 +344,18 @@ export async function withRetainedOpenedPackageProject<T>(
         error.code !== 'PROJECT_AGENT_SELECTION_REQUIRED'
       )
         throw error
-      const chosen = options.agentPreference ?? (await options.onAgentSelection?.())
-      usedAgentPreference = options.agentPreference !== undefined
+      signal?.throwIfAborted()
+      const preference = options.readAgentPreference?.()
+      if (preference !== undefined && preference !== 'codex' && preference !== 'claude')
+        throw new CheckError(
+          'invalid',
+          'PROJECT_AGENT_PREFERENCE_INVALID',
+          'the operator Agent preference is invalid',
+          error.path,
+          error.pointer,
+        )
+      const chosen = preference ?? (await options.onAgentSelection?.())
+      usedAgentPreference = preference !== undefined
       signal?.throwIfAborted()
       if (chosen === undefined) throw error
       if (!['codex', 'claude'].includes(chosen))

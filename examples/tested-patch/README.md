@@ -23,13 +23,13 @@ jig review --allow-resolution-network
 jig run
 ```
 
-Interactive review asks for the native Agent client. For an automated
-review, use `jig review --agent CLIENT --allow-resolution-network`,
-where `CLIENT` is `codex` or `claude`. Review shows the effective
-client before approval and leaves the Binding unchanged. Repeat the choice
-on later reviews. To require a specific client, explicitly pin it in the
-Binding and review that policy change. Normal `jig run` uses only the
-approved client and code. A failed review keeps the previous approval.
+Interactive review asks for the native Agent client when you have no preference.
+For automation, choose `codex` or `claude` with `--agent` or `JIG_AGENT_PREFERENCE`.
+Review shows the effective client before approval. Runs use the approved client and code.
+To require a specific client, pin it in the Binding and review that change.
+
+If the selected client is unavailable, review marks the repair entrypoint unavailable.
+After repairing the client, review again to enable the entrypoint.
 
 The reviewed entrypoint supplies the issue, read-only fixture and five-minute deadline.
 Jig chooses a fresh packet directory in operating-system temporary storage for

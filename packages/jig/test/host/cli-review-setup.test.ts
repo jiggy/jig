@@ -84,7 +84,7 @@ for await (const line of createInterface({ input: process.stdin })) {
 }`,
   )
 }
-async function addUnavailableAgent(root: string) {
+async function addUnavailableAgent(root: string, pinNative = false) {
   await cp(
     join(installedBunLocation.releaseRoot, 'libexec/contracts/finite-acp'),
     join(root, 'flows/agent/contracts/finite-acp'),
@@ -102,11 +102,36 @@ async function addUnavailableAgent(root: string) {
     root,
     'bindings/model.ts',
     `import {defineBinding} from '@jigging/jig';
-export default defineBinding({package: 'flows/agent', slots: {native: {kind: 'acp'}, pinned: {kind: 'acp', client: 'claude'}}});`,
+export default defineBinding({package: 'flows/agent', slots: {native: {kind: 'acp'${pinNative ? ", client: 'codex'" : ''}}, pinned: {kind: 'acp', client: 'claude'}}});`,
   )
 }
 
 describe.serial('installed review setup with actual configuration evaluation', () => {
+  test('code-only and fully pinned reviews ignore valid and invalid preferences', async () => {
+    await fixture(async (root, command) => {
+      await codeProject(root)
+      for (const pinned of [false, true]) {
+        if (pinned) await addUnavailableAgent(root, true)
+        const valid = await command(['review', '--yes', '--allow-authority-changes'], 'claude')
+        expect(valid.code, valid.stderr).toBe(0)
+        expect(valid.stdout).toContain(pinned ? '1 ready, 1 unavailable' : 'Review recorded')
+        expect(valid.stderr).not.toContain('ACP runtimes selected')
+        expect(valid.stderr + valid.stdout).not.toContain('JIG_AGENT_PREFERENCE')
+        const approval = await readFile(join(root, 'jig.lock'))
+        const lock = JSON.parse(approval.toString())
+        expect(lock.agentOverride).toBeUndefined()
+        if (pinned) expect(lock.bindings.model.slots.native.policy.client).toBe('codex')
+
+        const invalid = await command(['review', '--yes'], 'invalid-private-preference')
+        expect(invalid.code, invalid.stderr).toBe(0)
+        expect(invalid.stdout).toContain('Approval unchanged')
+        expect(invalid.stderr).not.toContain('ACP runtimes selected')
+        expect(invalid.stderr + invalid.stdout).not.toContain('JIG_AGENT_PREFERENCE')
+        expect(await readFile(join(root, 'jig.lock'))).toEqual(approval)
+      }
+    })
+  }, 600_000)
+
   test('partial reviewed availability is exact and requires normal noninteractive approval', async () => {
     await fixture(async (root, command) => {
       await codeProject(root)
@@ -140,7 +165,21 @@ describe.serial('installed review setup with actual configuration evaluation', (
       const unchanged = await command(['review', '--yes'], 'codex')
       expect(unchanged.code, unchanged.stderr).toBe(0)
       expect(unchanged.stdout).toContain('1 ready, 1 unavailable')
+      expect(unchanged.stderr).toContain('from JIG_AGENT_PREFERENCE')
       expect(await readFile(join(root, 'jig.lock'))).toEqual(approval)
+
+      const malformedPreference = 'invalid-private-preference'
+      for (const preference of ['', malformedPreference]) {
+        const invalid = await command(['review', '--yes', '--allow-authority-changes'], preference)
+        expect(invalid.code).toBe(1)
+        expect(invalid.stderr).toContain('PROJECT_AGENT_PREFERENCE_INVALID')
+        expect(invalid.stderr).toContain('bindings/model.ts')
+        expect(invalid.stderr).toContain('Set JIG_AGENT_PREFERENCE to codex or claude')
+        expect(invalid.stderr).toContain('Unset it to clear the preference')
+        expect(invalid.stderr).toContain('--agent codex or --agent claude')
+        expect(invalid.stderr + invalid.stdout).not.toContain(malformedPreference)
+        expect(await readFile(join(root, 'jig.lock'))).toEqual(approval)
+      }
 
       const blocked = await command(['run', 'binding:model', '--json'])
       expect(blocked.code, blocked.stderr).toBeGreaterThan(0)
@@ -157,12 +196,19 @@ describe.serial('installed review setup with actual configuration evaluation', (
       expect(JSON.parse(await readFile(join(root, 'jig.lock'), 'utf8')).agentOverride).toBe(
         'claude',
       )
+      const explicitWithInvalidPreference = await command(
+        ['review', '--agent', 'claude', '--yes'],
+        malformedPreference,
+      )
+      expect(explicitWithInvalidPreference.code, explicitWithInvalidPreference.stderr).toBe(0)
+      expect(explicitWithInvalidPreference.stdout).toContain('Approval unchanged')
       const restored = await command(['review', '--yes', '--allow-authority-changes'], 'codex')
       expect(restored.code, restored.stderr).toBe(0)
       expect(JSON.parse(await readFile(join(root, 'jig.lock'), 'utf8')).agentOverride).toBe('codex')
       const cleared = await command(['review', '--yes', '--allow-authority-changes'])
       expect(cleared.code).toBeGreaterThan(0)
       expect(cleared.stderr).toContain('PROJECT_AGENT_SELECTION_REQUIRED')
+      expect(JSON.parse(await readFile(join(root, 'jig.lock'), 'utf8')).agentOverride).toBe('codex')
       expect(await readFile(join(root, 'bindings/model.ts'))).toEqual(source)
     })
   }, 600_000)

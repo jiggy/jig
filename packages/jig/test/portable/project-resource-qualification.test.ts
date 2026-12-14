@@ -36,6 +36,7 @@ import {
 } from '../../src/internal/project-resource-qualification.js'
 import {
   assertPrivateResourceQualification,
+  normalizePrivateRuntimeReadinessCauses,
   privateResourceFailureEvidence,
 } from '../../src/internal/resource-qualification-evidence.js'
 import type { JsonValue } from '../../src/json.js'
@@ -370,6 +371,7 @@ test('report keeps same-client inline policies separate and records unpinned sou
     grants: {},
     grantFiles: {},
     agentOverride: 'claude',
+    usedAgentPreference: true,
   } as unknown as PrivateRetainedPackageProject
   const report = await privateAgentReadinessReport({
     aggregate,
@@ -381,6 +383,7 @@ test('report keeps same-client inline policies separate and records unpinned sou
     alternatives: ['claude'],
   })
   expect(report.observedPolicyGroups).toBe(2)
+  expect(report.preference).toBe('claude')
   expect(report.issues.map((issue) => issue.declaration)).toEqual([
     'bindings/one.ts',
     'bindings/two.ts',
@@ -389,6 +392,7 @@ test('report keeps same-client inline policies separate and records unpinned sou
     client: 'claude',
     sourceClient: 'default',
     override: 'claude',
+    usedPreference: true,
     alternatives: [],
   })
   expect(report.issues[0]?.location.kind).toBe('unlocated')
@@ -446,6 +450,38 @@ test('report discloses feature-skipped checks without treating feature refusal a
   expect(noAcpRefusal.primaryIssue).toBeUndefined()
   expect(noAcpRefusal.observedIssues).toBe(0)
   expect(noAcpRefusal.uncheckedResources).toBe(1)
+})
+
+test('retained setup evidence accepts only closed prerequisite codes for its client', () => {
+  for (const [client, other] of [
+    ['codex', 'claude'],
+    ['claude', 'codex'],
+  ] as const) {
+    const prefix = `PROJECT_ACP_${client.toUpperCase()}_`
+    for (const stage of [
+      'EXECUTABLE',
+      'INSTALLATION',
+      'MOUNT_CONFLICT',
+      'SANDBOX',
+      'LOGIN',
+      'LOGIN_LAYOUT',
+      'API',
+      'MODEL',
+    ]) {
+      const cause = { kind: 'acp', slot: 'native', client, diagnostic: prefix + stage }
+      expect(normalizePrivateRuntimeReadinessCauses([cause])).toEqual([cause])
+      expect(() => normalizePrivateRuntimeReadinessCauses([{ ...cause, client: other }])).toThrow(
+        'diagnostic',
+      )
+    }
+    for (const stage of ['WRAPPER', 'LOCATION', 'PREFERENCES', 'MANAGED_POLICY', 'ARBITRARY']) {
+      expect(() =>
+        normalizePrivateRuntimeReadinessCauses([
+          { kind: 'acp', slot: 'native', client, diagnostic: prefix + stage },
+        ]),
+      ).toThrow('diagnostic')
+    }
+  }
 })
 
 test('planning preserves the closed cause while a wrong native client or diagnostic is rejected', () => {

@@ -211,10 +211,11 @@ Version metadata is checked before evaluation and reverified before capture comp
   before approval. An unchanged review can show setup guidance after confirmed
   close. CLI and SDK planning share the same retained dispositions.
 
-  The installed host captures `JIG_AGENT_PREFERENCE` from the operator environment.
-  Source pins and explicit one-review selections take precedence. Review
-  retains the exact effective client. Neither the lock nor past approval supplies
-  a preference. Launch uses retained client selections and fresh authority.
+  The installed host snapshots the operator environment.
+  Linking reads and validates `JIG_AGENT_PREFERENCE` only when a selected unpinned slot needs a client and no explicit choice exists.
+  A malformed relevant value names that slot and the correction without exposing its contents.
+  Review shows the preference when it supplies the effective client.
+  Only the operator environment supplies a preference. Launch uses retained client selections and fresh authority.
 
 ## Local Contracts
 
@@ -264,19 +265,17 @@ Version metadata is checked before evaluation and reverified before capture comp
   Feature-refusal evidence pins the caller and selected provider requests,
   including their retained package bytes. Live source edits cannot alter that
   evidence. Admission independently checks each feature-refusal disposition and
-  its evidence. Unrelated targets retain their own readiness. Empty recipe sets
-  use inert host support identity. Explicit review `agentOverride` is captured
-  before qualification and changes only `client` in every selected normalized
-  ACP policy.
+  its evidence. Unrelated targets retain their own readiness.
+  Empty recipe sets use inert host support identity.
 
+  Before qualification, capture the review choice for the selected unpinned ACP policies.
   Bind it into capture identity and the ordinary effective lock. Strict decoding
-  requires a fixed supported client, nonzero selected ACP policies and agreement
-  of all slots. Cross-client pinned models, incompatible retention and zero
-  selections refuse. Preserve these three closed refusal codes through the
-  candidate diagnostic boundary with their project-relative location.
-  Same-client policy still qualifies. Inspection reports retained origin, Run
-  never substitutes it, and later review never inherits it from lock or
-  admission.
+  requires a supported client that matches at least one selected ACP policy.
+  Qualify each pinned policy with its exact client, model, authentication profile and retention.
+  A one-review operand without unpinned slots must match every pin.
+
+  Inspection reports the retained choice. Runs use the exact approved clients.
+  Later reviews get a fresh operator choice for any unpinned slot.
 
   An explicit typed route must match its provider's offered contract. It cannot
   fall back or turn a claimed native descriptor into package-held authority.
@@ -425,10 +424,10 @@ Version metadata is checked before evaluation and reverified before capture comp
 
 - Keep known channel-declaration, Agent-configuration and dependency-preparation
   failures actionable through closed diagnostic codes and project-relative
-  locations. Never expose raw provider or worker messages. SDK missing Agent
-  support affects only selected targets and their dependents. CLI review refuses
-  any observed typed selected ACP prerequisite before preparing target
-  execution, unchanged success or admission.
+  locations. Never expose raw provider or worker messages. CLI and SDK planning
+  mark targets unavailable after a known ACP prerequisite refusal.
+  Keep the refusal on the affected target and its exact selected dependents.
+  Skip execution preparation for those targets and retain their dispositions through approval.
 
   Initial npm dependency adoption applies the same preparation-error scoping as later target preparation.
   Known preparation failures without worker locations refer to the application's canonical `package.json`.
@@ -553,7 +552,7 @@ Version metadata is checked before evaluation and reverified before capture comp
 
 - Run the directly corresponding `packages/jig/test/` files, then
   `bun test packages/jig`. Resource qualification and CLI setup/approval tests
-  verify fail-fast typed refusal independent of bounded diagnostics and
-  shared CLI and SDK target readiness. Project linking/capture and lock tests verify
-  all-selected client construction, preserved source/other policy, capture
-  identity and strict retained `agentOverride` origin.
+  verify closed prerequisite refusal independent of bounded diagnostics and
+  shared CLI and SDK target readiness. Project linking and lock tests verify
+  unpinned client selection, preserved policy, capture identity and strict
+  retained `agentOverride` origin.

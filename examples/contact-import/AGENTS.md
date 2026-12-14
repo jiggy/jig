@@ -21,6 +21,10 @@ or both, then using ordinary code to produce a contact preview.
   The default `jig.ts` selects only code-path packages and the code Binding.
   The README shows ordinary discovery and contract-keyed Agent selection for
   enabling intelligent alternatives. New selected Agent policy needs review.
+
+  A known client setup refusal leaves the code Binding ready and blocks both
+  Agent-dependent routes. The mixed Binding qualifies its Agent route before
+  any input can choose the code branch.
   Each mapper keeps its small private response schema beside the Agent call.
   Conversion retains the independent index and row checks.
 

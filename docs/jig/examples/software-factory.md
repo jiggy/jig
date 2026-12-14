@@ -40,8 +40,9 @@ Use the source-built CLI from the shared setup.
 
 Inspect `batch.json`, the Agent Binding, both repair Bindings, and the two named case files.
 The inline policy in `bindings/agent.ts` selects native Codex through ACP as an example choice.
-Edit that Binding for a lasting choice, or explicitly propose another client during review.
-If the selected client is unavailable, review stops before new approval.
+To switch clients, edit the pin in that Binding and review again.
+If the selected client is unavailable, review marks the factory entrypoint unavailable.
+After repairing the client, review again to enable the entrypoint.
 See [Agent client troubleshooting](../reference/troubleshooting.md#agent-client-check-fails).
 Review never rewrites policy.
 

@@ -28,11 +28,10 @@ jig review --allow-resolution-network
 jig run
 ```
 
-The editable Agent Binding is `bindings/model.ts`. It initially names Codex;
-choose an installed, authenticated ACP client there, or use
-`jig review --agent claude --allow-resolution-network` for a review-only choice.
-No model is pinned. Review shows the selected authority and requires approval;
-source edits take effect only after renewed review.
+The Agent Binding in `bindings/model.ts` pins Codex and leaves the model open.
+To switch clients, edit the pin to select an installed, authenticated ACP client.
+Review and approve the change before running it.
+If the selected client is unavailable, review marks the roster entrypoint unavailable.
 
 The final result identifies the roster and its eight checked rows. Jig reports
 the temporary packet directory on stderr. Open

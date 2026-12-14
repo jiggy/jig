@@ -161,8 +161,10 @@ All selected domain requirements still apply.
 
   Show an explicit reasoning effort during review. The client confirms it
   during execution before prompt forwarding. Label a client chosen through
-  `JIG_AGENT_PREFERENCE`, and explain how to clear it. An explicit `--agent`
-  takes precedence for one review. Never infer a future preference from the lock.
+  `JIG_AGENT_PREFERENCE`, and explain how to clear it.
+  Consult the preference only for selected unpinned ACP slots without `--agent`.
+  Diagnose invalid values at the affected slot and offer a supported value, clearing, or a one-review choice.
+  Never infer a future preference from the lock.
 
   Show a short cause, captured location and copyable recovery commands.
   Keep source provenance, full installation rules and manual policy edits under

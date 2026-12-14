@@ -191,6 +191,29 @@ for (const { code, pointer, guidance } of [
   })
 }
 
+test('invalid Agent preference identifies the unpinned slot and safe corrections', () => {
+  const failure = projectError(
+    new CheckError(
+      'invalid',
+      'PROJECT_AGENT_PREFERENCE_INVALID',
+      operationSecret,
+      'bindings/model.ts',
+      '/slots/native',
+    ),
+    'plan',
+  )
+  const output: string[] = []
+  expect(renderFailure(failure, { writeError: (text) => output.push(text) })).toBe(1)
+  expect(output).toHaveLength(1)
+  expect(output[0]).toContain('Diagnostic code: PROJECT_AGENT_PREFERENCE_INVALID')
+  expect(output[0]).toContain('Location: "bindings/model.ts"')
+  expect(output[0]).toContain('Value: "/slots/native"')
+  expect(output[0]).toContain('Set JIG_AGENT_PREFERENCE to codex or claude')
+  expect(output[0]).toContain('Unset it to clear the preference')
+  expect(output[0]).toContain('--agent codex or --agent claude')
+  expect(output[0]).not.toContain(operationSecret)
+})
+
 for (const { name, keyword, renderedKeyword, renderedPointer } of [
   {
     name: 'pattern',
