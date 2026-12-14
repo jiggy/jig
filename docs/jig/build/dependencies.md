@@ -102,6 +102,12 @@ unlocked source may select different versions. `jig.lock` identifies source.
 
 It is not the generated dependency lock.
 
+Later reviews can reuse the project's approved dependencies for local Flows
+and declared npm Flow targets. When installer inputs and preparation support
+still match, review uses the approved dependency bytes and any generated lock.
+Code, prompt, and Binding edits still go through ordinary review. A new
+unlocked preparation needs explicit resolution permission.
+
 ## Lock formats
 
 Prefer an authored lock when sharing dependencies across machines.
@@ -271,10 +277,8 @@ Jig does not retain their host paths as project configuration or authority.
 
 Review captures declared workspace inputs and selected local sources. Existing
 approvals keep their original bytes. Review again after code, dependency, or
-patch changes. Preparation may reuse that project's approved dependencies when
-installer inputs and preparation support still match.
-
-It is never shared between Jig projects.
+patch changes. Each Jig project uses its own approvals, even when projects
+share a Bun workspace.
 
 Ensure exported files exist before review. Missing members or outputs fail without
 registry fallback. Members need unique names and safe relative paths. Root

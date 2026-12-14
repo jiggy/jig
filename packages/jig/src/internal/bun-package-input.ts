@@ -18,6 +18,16 @@ export type PrivateBunPackageInput =
       readonly lockPath: typeof LOCK
     }
 
+export async function inspectPrivateBunPreparationInput(
+  captured: CapturedPackage,
+  workspace: boolean,
+): Promise<PrivateBunPackageInput> {
+  if (!workspace) return inspectPrivateBunPackageInput(captured)
+  return captured.files.some(({ path }) => path === LOCK)
+    ? { state: 'locked', manifestPath: MANIFEST, lockPath: LOCK }
+    : { state: 'unlocked', manifestPath: MANIFEST }
+}
+
 /**
  * Classify the one Bun authoring shape supported by the alpha host.
  *

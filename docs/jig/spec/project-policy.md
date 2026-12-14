@@ -446,21 +446,27 @@ patches inside the existing contained, script-disabled installation; Jig does
 not implement a patch engine or rewrite manifests. Patch bytes remain part of
 the retained execution artifact and are verified unchanged after preparation.
 
-Workspace members use the root lock; member locks and member-level patch
-declarations, overrides, catalogs, and alternate sources are unsupported.
+Workspace members use the root lock. This profile excludes member locks,
+member-level patches, overrides, catalogs, and alternate sources.
+
 A new review recaptures the workspace. It may reuse this Jig project's approved
 dependencies only when fresh installer inputs and current preparation support
 match retained evidence. Inputs include exact root manifest, authored lock and
 patch bytes, all member manifests, target and selected membership, and the
-installed preparation runtime and containment support. Selected local source
-is captured afresh but is not an installer input. Reuse revalidates the admitted
-execution and separate installed-byte artifact, then assembles a new immutable
-execution image from fresh source and those bytes. Added and deleted source
-files are reflected exactly; no live overlay is used. A fresh execution recipe
-and ordinary review still cover source, settings and authority changes. Flow
-identity alone is insufficient. Reuse never crosses Jig project boundaries,
-even within one ancestor workspace, and performs no resolution or installation.
-Missing preparation evidence or changed installer inputs require preparation.
+installed preparation runtime and containment support.
+
+Jig captures selected local source anew. Reuse verifies both the admitted
+execution and the separate installed bytes. Equal source bytes allow reuse of
+the verified execution image.
+Changed source requires a new immutable image with the current source and the
+verified installed bytes.
+
+Review checks effective routes, settings, resources and limits for the complete
+candidate. Targets in one candidate can share one current host mechanism
+observation. Launch makes its own checks. Reuse stays within the approved Jig
+project and performs no resolution or installation.
+When no approved preparation matches, Jig prepares dependencies.
+
 Prepared bytes and normalized layout participate in
 target-change review, exact admission, launch and durable materialization identity.
 The host creates only recorded aliases after copying regular bytes, verifies both
@@ -491,16 +497,16 @@ runtime lookup. A package without runtime dependencies needs no preparation.
 Standalone registry preparations use the same project-local separation:
 exact manifest and authored lock bytes plus preparation support identify the
 installer inputs. Code-only and settings/grant changes do not themselves
-reinstall dependencies. The current source is recaptured and assembled with
-verified installed bytes; the new request and recipe still require ordinary
-admission. For unchanged unlocked inputs, reuse preserves the admitted generated
-lock and resolved bytes, without resolution or a new network permission. It
-does not refresh the selection. Changed installer inputs or preparation support
-require fresh preparation and the flag again when no authored lock exists.
-Declined preparations do not grant reuse. Final publication reacquires both
-execution and dependency artifacts and compare-and-sets the captured policy
-heads. Missing or corrupt admitted bytes fail closed; they are not silently
-fetched again under an otherwise reusable admission.
+reinstall dependencies. When source changes, Jig combines the fresh source with
+verified installed bytes for ordinary review and admission. For unchanged
+unlocked inputs, reuse preserves the admitted generated lock and resolved bytes
+without a new network permission. Changed installer inputs or preparation
+support require fresh preparation. An unlocked preparation requires explicit
+resolution permission again.
+
+Declined preparations do not grant reuse. Final publication verifies both
+execution and dependency artifacts and updates the captured policy heads
+atomically. Missing or corrupt bytes in a matching preparation refuse review.
 
 One review defaults to 16 distinct new dependency preparations.
 `limits.dependencies.maxPreparations` accepts a bounded allowance from 1 through 256.
@@ -701,13 +707,17 @@ package has a Binding; each Binding must still resolve independently. An
 explicit consumer selection must not be vetoed by its unused direct identity.
 
 An `npm:<name>` reference explicitly selects project dependency membership.
-The host captures the project dependency metadata and prepares its locked
-closure through existing Bun controls, then inspects the selected package's
-own FLOW files without executing them. Workspace source selection and registry
-installation keep their existing limits, permissions and source checks.
-No package source, installer alias, mutable manifest, or resource name grants
-execution authority. Review retains the exact effective routes and reachable
-resource policies; Run uses only those admitted bytes.
+The host captures the project dependency metadata and any selected workspace
+source. It prepares the shared dependency closure through the ordinary Bun
+controls or reuses the project's approved preparation under the same checks.
+The same rules apply to locked and explicitly resolved unlocked inputs.
+Jig inspects each selected package's FLOW files without executing them.
+
+The project retains one preparation for all selected npm packages, including
+Markdown providers. It verifies the current prepared output limits and each
+selected package's identity. Review retains the exact effective routes and
+reachable resource policies. Run uses only the bytes and authority that its
+approved target requires.
 
 A selected but incompatible default never falls back to native authority. It
 makes the package's automatic direct target ineligible; an omitted Binding slot

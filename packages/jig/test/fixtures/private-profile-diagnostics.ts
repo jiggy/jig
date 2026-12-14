@@ -49,6 +49,7 @@ export async function profilePhaseSummary(path: string, kind: 'review' | 'run'):
           'dependency-workspace-capture',
           'dependency-preparation',
           'dependency-reuse',
+          'dependency-assembly',
         ]
       : [
           'root-submission-persistence',

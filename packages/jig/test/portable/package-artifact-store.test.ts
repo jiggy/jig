@@ -27,7 +27,12 @@ import {
   privatePackageArtifactArchiveBytes,
   publishCapturedPackage,
 } from '../../src/internal/package-artifact-store.js'
-import { type CapturedPackage, capturePackageDirectory } from '../../src/package/capture.js'
+import {
+  type CapturedPackage,
+  capturePackageDirectory,
+  createCapturedPackage,
+} from '../../src/package/capture.js'
+import { packageDigest } from '../../src/package/digest.js'
 
 const metadata = '---\nname: retained\ndescription: Retained fixture.\n---\n'
 function artifactPath(store: string, reference: PackageArtifactRef): string {
@@ -80,6 +85,40 @@ async function writeTree(
 }
 
 describe('private Package/0 artifact store', () => {
+  test('verifies complete archives when a record header crosses a read block', async () => {
+    await withStoreAndSource(async (store) => {
+      const blockBytes = 1024 * 1024
+      const firstSize =
+        blockBytes - 3 - privatePackageArtifactArchiveBytes([{ path: 'a', size: 0 }])
+      const last = Buffer.alloc(blockBytes + 1, 0x5a)
+      const first = Buffer.alloc(firstSize, 0x29)
+      const files = [
+        { path: 'a', size: firstSize },
+        { path: 'b-last', size: last.byteLength },
+      ]
+      const backing = {
+        async *stream(path: string) {
+          yield path === 'a' ? first : last
+        },
+        async dispose() {},
+      }
+      const digest = await packageDigest(files, ({ path }) => backing.stream(path))
+      const captured = createCapturedPackage('multi-block archive fixture', files, digest, backing)
+      try {
+        const reference = await publishCapturedPackage(store, captured)
+        expect(await publishCapturedPackage(store, captured)).toEqual(reference)
+        const reopened = await captureStoredPackage(store, reference)
+        try {
+          expect(reopened.files).toEqual(captured.files)
+          expect(Buffer.from(await reopened.read('b-last')).equals(last)).toBeTrue()
+        } finally {
+          await reopened.dispose()
+        }
+      } finally {
+        await captured.dispose()
+      }
+    })
+  })
   test('retains through an opened parent after its pathname is replaced', async () => {
     await withStoreAndSource(async (root, source) => {
       const visible = join(root, 'parent'),

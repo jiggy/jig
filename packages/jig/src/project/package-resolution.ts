@@ -86,11 +86,15 @@ export interface PrivatePackageResolutionObservation {
   readonly targets: readonly PrivateResolvedTargetObservation[]
 }
 
+const activationRequests = new WeakMap<PackageProjectValue, readonly PrivateActivationRequest[]>()
+
 /** Build the exact requests which trusted runtime planning must answer. */
 export function buildPrivateActivationRequests(
   project: PackageProjectValue,
 ): readonly PrivateActivationRequest[] {
   const linked = requirePackageProjectValue(project)
+  const existing = activationRequests.get(linked)
+  if (existing !== undefined) return existing
   const flowByPath = new Map(linked.flows.map((flow) => [flow.provenance.projectPath, flow]))
   const requests: PrivateActivationRequest[] = []
 
@@ -146,7 +150,9 @@ export function buildPrivateActivationRequests(
   }
 
   requests.sort((left, right) => compareTargets(left.target, right.target))
-  return Object.freeze(requests)
+  const frozen = Object.freeze(requests)
+  activationRequests.set(linked, frozen)
+  return frozen
 }
 
 /** Reject structurally similar requests which did not come from the retained linker boundary. */

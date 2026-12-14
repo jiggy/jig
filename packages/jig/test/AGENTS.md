@@ -754,6 +754,12 @@ Its initial reviews select a dependency source root relative to the CLI working 
 Member and nested applications retain a distinct project argument.
 Later reviews omit the selection and Runs consume retained bytes without it.
 
+The installed cases verify locked and unlocked reuse and fresh caller and
+provider edits. Check preparation and assembly counts separately.
+The portable preparation evidence suite verifies loss and corruption against
+the actual artifact store. Its inert fixtures establish byte checks without
+claiming a native installation.
+
 Keep initial registry preparation and patch-pinning checks intact.
 After those checks, author and repair locks using only local workspace dependencies.
 Use a new root dependency on an existing workspace member to test stale dependency declarations.

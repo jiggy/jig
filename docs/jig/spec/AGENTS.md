@@ -96,11 +96,13 @@ execution evidence.
   that policy instead of promising unconditional fresh byte checks. FLOW schemas
   and approval authority remain independent.
 
-  Workspace preparation reuse is project-scoped and bound to freshly captured
-  installer inputs and current preparation support. Fresh source and authority
-  always receive independent execution planning. Sibling Jig projects never
-  supply reusable preparations. Keep dependency guidance aligned with that
-  scope. Workspace capture prioritizes a qualifying root above the Jig
+  Preparation reuse is project-scoped for local Flows and npm providers.
+  Bind reuse to fresh installer inputs and current preparation support.
+  Verify both retained artifacts and enforce current output limits.
+  Reuse the execution image only for equal source bytes.
+  Review the complete candidate with current routes and authority.
+
+  Workspace capture prioritizes a qualifying root above the Jig
   application over standalone member declarations. Require direct membership of
   the selected package.
 

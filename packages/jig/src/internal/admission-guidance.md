@@ -153,9 +153,11 @@ Version metadata is checked before evaluation and reverified before capture comp
   Only the fixed installer receives it as `HTTPS_PROXY`.
   Keep the URL and credentials out of native launch plans, preparation identity, and diagnostics.
 
-- `dependency-flows.ts` selects declared `npm:` dependencies after ordinary
-  contained Bun preparation. It inspects a regular-file package view and retains
-  the original dependency lookup layout with that package as the execution root.
+- `dependency-flows.ts` selects declared `npm:` dependencies from one prepared
+  closure. It inspects a regular-file package view and retains the original
+  dependency lookup layout with that package as the execution root.
+  Candidate storage retains the project's preparation once, even when only
+  Markdown providers use it.
   No provider imports, live installation traversal or new native authority.
 
   One review charges its immutable prepared capture once by identity and each
@@ -407,18 +409,27 @@ Version metadata is checked before evaluation and reverified before capture comp
   as well as explicit workspace requests. An ordinary registry dependency with
   no enclosing workspace remains standalone.
 
-  Explicit workspace requests still require declared membership. Reuse workspace
-  preparation only from this Jig project's active admission: match freshly
-  captured installer inputs and current preparation support to retained
-  dependency evidence. Assemble fresh source with verified installed bytes, then
-  plan and review the new execution identity independently. Never share
-  preparation between Jig projects under one workspace. Recapture source on
-  every review. Manifest, lock, patch, membership or preparation-support changes
-  invalidate reuse.
+  Explicit workspace requests still require declared membership.
+  `bun-review-preparation.ts` serves local Flow and npm provider review.
+  Only the current project's active admission supplies reusable preparations.
+  Match freshly captured installer inputs and current preparation support.
+  Manifest, lock, patch, membership and preparation support changes require
+  a new preparation.
 
-  Source-only edits reuse dependencies, never source or authority. Missing
-  evidence requires preparation. Missing/corrupt admitted bytes fail closed.
-  Reuse performs no network activity and does not retain a network grant.
+  Verify the execution image and separate dependency bytes for every reuse.
+  Verify current output limits. Equal fresh source digests reuse the execution
+  image. Changed source gets a new immutable image.
+  Missing or corrupt matching artifacts refuse review.
+  Reuse does not perform resolution or grant network permission.
+
+  Target planning borrows freshly captured local source until planning settles.
+  Release those captures before publishing the candidate. A candidate's recipes
+  share one current host mechanism observation. Qualify effective resources
+  for its current requests and recheck the environment at launch.
+
+  Publication verifies complete retained Package/0 archives.
+  Copy bytes to private snapshots only when later inspection needs them.
+  Verify an existing archive and the source digest before reusing its reference.
 
 - Keep known channel-declaration, Agent-configuration and dependency-preparation
   failures actionable through closed diagnostic codes and project-relative

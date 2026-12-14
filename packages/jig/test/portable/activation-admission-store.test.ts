@@ -53,6 +53,7 @@ import {
   preparePrivateAttempt,
   reacquirePrivateRootExecutionWork,
   readPrivateAdmittedExecutionReuse,
+  readPrivateAdmittedNpmPreparation,
   readPrivateBunPreparationOwner,
   readPrivateRootRun,
   recordPrivateRootChildCleanup,
@@ -80,7 +81,6 @@ import {
 import { privateFiniteAcpSessionScope } from '../../src/internal/root-finite-acp-controller.js'
 import { canonicalJson, type JsonValue } from '../../src/json.js'
 import { capturePackageDirectory } from '../../src/package/capture.js'
-import { restorePrivateActivationRequest } from '../../src/project/package-resolution.js'
 import { parseRun } from '../../src/run-arguments.js'
 
 // These are SQLite and decoder tests, not execution qualifications. Manually
@@ -728,7 +728,11 @@ function insertExecutionCandidate(
           ...(dependencies === undefined
             ? {}
             : {
-                preparation: { inputDigest: digest('preparation-inputs'), package: dependencies },
+                preparation: {
+                  inputDigest: digest('preparation-inputs'),
+                  sourceDigest: target.request.package.digest,
+                  package: dependencies,
+                },
               }),
         },
       },
@@ -3783,41 +3787,82 @@ describe.serial('direct alpha activation store', () => {
   test('reopens prepared execution bytes only from the captured active admission', async () => {
     const fixture = await createFixture('ready')
     try {
-      const request = fixture.candidate.candidate.targets[0]!.request
-      const before = await capturePrivateActivationPlanningBase({ projectRoot: fixture.root })
-      expect(readPrivateAdmittedExecutionReuse({ planningBase: before, request })).toBeUndefined()
-
-      await admit(fixture)
-      const after = await capturePrivateActivationPlanningBase({ projectRoot: fixture.root })
-      expect(readPrivateAdmittedExecutionReuse({ planningBase: after, request })).toEqual({
-        execution: { package: fixture.flow, layout: { flowRoot: '', members: [], aliases: [] } },
+      const base = await admit(fixture)
+      const execution = await retainDistinctExecutionPackage(fixture, 'prepared')
+      const candidate = insertExecutionCandidate(fixture, execution, 'reuse', execution)
+      const plan = seedPlan(fixture, candidate, {
+        baseGeneration: base,
+        observedLock: 'present',
+        operation: 'admission',
       })
-      const changed = (changes: Record<string, unknown>) => {
-        const { digest: _, ...fields } = request
-        return restorePrivateActivationRequest(activationRequest({ ...fields, ...changes }))
-      }
-      // Dependency reuse does not carry the old request's source/settings approval.
-      expect(
-        readPrivateAdmittedExecutionReuse({
-          planningBase: after,
-          request: changed({
-            settings: { changed: true },
-            package: { ...request.package, digest: digest('new-source') },
+      const before = await capturePrivateActivationPlanningBase({ projectRoot: fixture.root })
+      expect(readPrivateAdmittedExecutionReuse(before, 'flows/run')).toBeUndefined()
+      requireAdmission(await applyPlan(fixture, plan))
+      const after = await capturePrivateActivationPlanningBase({ projectRoot: fixture.root })
+      expect(readPrivateAdmittedExecutionReuse(after, 'flows/run')).toMatchObject({
+        package: execution,
+        preparation: { package: execution, sourceDigest: fixture.flow.digest },
+      })
+      expect(readPrivateAdmittedExecutionReuse(after, 'flows/other')).toBeUndefined()
+      expect(readPrivateAdmittedExecutionReuse(before, 'flows/run')).toBeUndefined()
+    } finally {
+      await fixture.dispose()
+    }
+  })
+  test('retains the npm preparation even when the selected target is unavailable', async () => {
+    const fixture = await createFixture()
+    try {
+      const packagePath = 'npm:example'
+      const lockBytes = json1({
+        packages: { [packagePath]: fixture.candidate.lock.packages['flows/run'] },
+        bindings: {},
+      })
+      const lock = decodePrivateProjectLocalLock(lockBytes)
+      const stored = fixture.candidate.candidate
+      const target = stored.targets[0]!
+      const { digest: _, ...request } = target.request
+      const targets = [
+        {
+          ...target,
+          request: activationRequest({
+            ...request,
+            target: { kind: 'flow', path: packagePath },
+            packagePath,
           }),
-        })?.execution.package,
-      ).toEqual(fixture.flow)
-      expect(
-        readPrivateAdmittedExecutionReuse({
-          planningBase: after,
-          request: changed({ packagePath: 'flows/other' }),
-        }),
-      ).toBeUndefined()
-      expect(
-        readPrivateAdmittedExecutionReuse({
-          planningBase: after,
-          request: changed({ target: { kind: 'binding', id: 'other' } }),
-        }),
-      ).toBeUndefined()
+        },
+      ]
+      const execution = await retainDistinctExecutionPackage(fixture, 'npm')
+      const npmPreparation = {
+        package: execution,
+        layout: { flowRoot: '', members: [], aliases: [] },
+        preparation: {
+          inputDigest: digest('npm-inputs'),
+          sourceDigest: digest('npm-source'),
+          package: execution,
+        },
+      }
+      const candidate = decodePrivateActivationCandidateV5({
+        candidate: json1({
+          ...stored,
+          npmPreparation,
+          targets,
+          lockDigest: privateProjectLocalLockDigest(lock),
+          activationMeaningDigest: activationMeaning(stored.observedSemanticDigest, targets),
+        } as unknown as JsonValue),
+        lock: lockBytes,
+      })
+      insertCandidateRow(fixture.database, 2, candidate, true)
+      const plan = seedPlan(fixture, candidate, {
+        baseGeneration: null,
+        observedLock: 'absent',
+        operation: 'admission',
+      })
+      const prior = await capturePrivateActivationPlanningBase({ projectRoot: fixture.root })
+      expect(readPrivateAdmittedNpmPreparation(prior)).toBeUndefined()
+      requireAdmission(await applyPlan(fixture, plan))
+      const approved = await capturePrivateActivationPlanningBase({ projectRoot: fixture.root })
+      expect(readPrivateAdmittedNpmPreparation(approved)).toEqual(npmPreparation)
+      expect(readPrivateAdmittedExecutionReuse(approved, packagePath)).toBeUndefined()
     } finally {
       await fixture.dispose()
     }

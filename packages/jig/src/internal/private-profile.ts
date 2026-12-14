@@ -184,6 +184,7 @@ const failureCauses = new Set([
   'PACKAGE_BUN_OUTPUT_LIMIT',
   'PACKAGE_BUN_OUTPUT_UNSUPPORTED',
   'PACKAGE_BUN_PREPARATION_FAILED',
+  'PACKAGE_BUN_APPROVED_PREPARATION_DAMAGED',
   'PACKAGE_BUN_PROXY_INVALID',
   'PACKAGE_BUN_EXCHANGE_CLEANUP',
   'PACKAGE_BUN_OWNER_CLEANUP',
@@ -367,6 +368,7 @@ export type PrivateProfilePhase =
   | 'project-session-opening'
   | 'dependency-preparation'
   | 'dependency-reuse'
+  | 'dependency-assembly'
   | 'root-submission-persistence'
   | 'linux-owner-state-initialization'
   | 'rootless-containment-startup'

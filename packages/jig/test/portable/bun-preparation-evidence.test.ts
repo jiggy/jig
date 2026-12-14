@@ -1,14 +1,22 @@
 import { describe, expect, test } from 'bun:test'
+import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { CheckError } from '../../src/diagnostics.js'
 import {
   EMPTY_PRIVATE_BUN_EXECUTION_LAYOUT,
   normalizePrivateBunExecutionArtifact,
+  privateBunExecutionArtifact,
 } from '../../src/internal/bun-execution-layout.js'
+import { createPrivateBunPreparationBudget } from '../../src/internal/bun-native-preparation-budget.js'
+import { inspectPrivateBunPreparationInput } from '../../src/internal/bun-package-input.js'
 import {
   assemblePrivateBunExecution,
   capturePrivateBunDependencies,
   privateBunPreparationInputs,
 } from '../../src/internal/bun-preparation-evidence.js'
+import { reviewPrivateBunPreparation } from '../../src/internal/bun-review-preparation.js'
+import { publishCapturedPackage } from '../../src/internal/package-artifact-store.js'
 import {
   projectError,
   scopePrivatePackagePlanningError,
@@ -16,6 +24,7 @@ import {
 import { type CapturedPackage, createCapturedPackage } from '../../src/package/capture.js'
 import { packageDigest } from '../../src/package/digest.js'
 import { comparePathBytes } from '../../src/package/paths.js'
+import { DEFAULT_PROJECT_DEPENDENCY_LIMITS } from '../../src/project/limits.js'
 
 const supportDigest = `sha256:${'1'.repeat(64)}`
 const workspace = {
@@ -58,6 +67,132 @@ async function capture(values: Record<string, string>): Promise<CapturedPackage>
 }
 
 describe('private Bun dependency evidence', () => {
+  test('review reuses verified bytes and refuses lost or corrupt approved preparation', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'jig-reuse-evidence-'))
+    const store = join(root, 'store')
+    const budget = createPrivateBunPreparationBudget(new AbortController().signal)
+    try {
+      await mkdir(store, { mode: 0o700 })
+      const manifest = '{"dependencies":{"example":"1.0.0"}}'
+      const original = await capture({ 'package.json': manifest, 'FLOW.ts': 'old code' })
+      // Real archive storage with inert fixture bytes. This case does not claim
+      // that the native installer generated the fixture.
+      const installedFiles = {
+        'bun.lock': 'retained generated lock',
+        'node_modules/example/index.js': 'retained dependency',
+      }
+      const prepared = await capture({
+        ...installedFiles,
+        'FLOW.ts': 'old code',
+        'package.json': manifest,
+      })
+      const dependencies = await capture(installedFiles)
+      const previous = privateBunExecutionArtifact(
+        await publishCapturedPackage(store, prepared),
+        EMPTY_PRIVATE_BUN_EXECUTION_LAYOUT,
+        {
+          inputDigest: (await privateBunPreparationInputs({ captured: original, supportDigest }))
+            .digest,
+          sourceDigest: original.digest,
+          package: await publishCapturedPackage(store, dependencies),
+        },
+      )
+      await prepared.dispose()
+      await dependencies.dispose()
+      let installs = 0
+      let scans = 0
+      const review = async (source: CapturedPackage, currentSupport = supportDigest) => {
+        const classification = await inspectPrivateBunPreparationInput(source, false)
+        if (classification.state === 'direct') throw new Error('test needs a declared dependency')
+        return reviewPrivateBunPreparation({
+          source,
+          workspace: undefined,
+          classification,
+          supportDigest: currentSupport,
+          previous,
+          store,
+          limits: {
+            maxPreparedFiles: DEFAULT_PROJECT_DEPENDENCY_LIMITS.maxPreparedFiles,
+            maxPreparedBytes: DEFAULT_PROJECT_DEPENDENCY_LIMITS.maxPreparedBytes,
+          },
+          maxPreparations: 1,
+          budget,
+          path: 'package.json',
+          allowResolutionNetwork: false,
+          beforePrepare() {
+            installs++
+          },
+          async prepare() {
+            throw new Error('unexpected installer entry')
+          },
+          async validate() {
+            scans++
+          },
+        })
+      }
+      try {
+        const same = await review(original)
+        expect(same.execution).toBe(previous)
+        await same.captured.dispose()
+        expect(scans).toBe(0)
+        await expect(review(original, `sha256:${'2'.repeat(64)}`)).rejects.toMatchObject({
+          code: 'PACKAGE_BUN_RESOLUTION_PERMISSION_REQUIRED',
+        })
+      } finally {
+        await original.dispose()
+      }
+
+      const edited = await capture({
+        'package.json': manifest,
+        'FLOW.ts': 'new code',
+        'PROMPT.md': 'new prompt',
+      })
+      try {
+        const updated = await review(edited)
+        try {
+          expect(updated.fresh).toBeFalse()
+          expect(updated.execution.package.digest).not.toBe(previous.package.digest)
+          expect(updated.execution.preparation?.package).toEqual(previous.preparation!.package)
+          expect(Buffer.from(await updated.captured.read('FLOW.ts')).toString()).toBe('new code')
+          expect(Buffer.from(await updated.captured.read('PROMPT.md')).toString()).toBe(
+            'new prompt',
+          )
+          expect(Buffer.from(await updated.captured.read('bun.lock')).toString()).toBe(
+            installedFiles['bun.lock'],
+          )
+        } finally {
+          await updated.captured.dispose()
+        }
+        expect(scans).toBe(1)
+        const hex = previous.preparation!.package.digest.slice('sha256:'.length)
+        const retained = join(
+          store,
+          'packages',
+          'v1',
+          'sha256',
+          hex.slice(0, 2),
+          `${hex.slice(2)}.pkg`,
+        )
+        await rename(retained, join(root, 'retained-copy'))
+        await expect(review(edited)).rejects.toMatchObject({
+          code: 'PACKAGE_BUN_APPROVED_PREPARATION_DAMAGED',
+        })
+        await rename(join(root, 'retained-copy'), retained)
+        await chmod(retained, 0o600)
+        await writeFile(retained, 'corrupt')
+        await chmod(retained, 0o400)
+        await expect(review(edited)).rejects.toMatchObject({
+          code: 'PACKAGE_BUN_APPROVED_PREPARATION_DAMAGED',
+        })
+        expect(installs).toBe(0)
+      } finally {
+        await edited.dispose()
+      }
+    } finally {
+      budget.dispose()
+      await rm(root, { recursive: true, force: true })
+    }
+  })
   test('source changes reuse installer identity; all native inputs and selection remain exact', async () => {
     const fingerprint = async (
       values = workspaceSource,
@@ -293,7 +428,7 @@ describe('private Bun dependency evidence', () => {
     const value = {
       package: artifact,
       layout: EMPTY_PRIVATE_BUN_EXECUTION_LAYOUT,
-      preparation: { inputDigest: supportDigest, package: artifact },
+      preparation: { inputDigest: supportDigest, sourceDigest: supportDigest, package: artifact },
     }
     const result = normalizePrivateBunExecutionArtifact(value)
     expect(Object.isFrozen(result.preparation)).toBeTrue()

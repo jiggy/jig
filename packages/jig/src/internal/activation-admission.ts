@@ -88,6 +88,7 @@ export interface PrivateActivationCandidateV5 {
     readonly closureDigest: string
     readonly package: PackageArtifactRef
   }
+  readonly npmPreparation?: PrivateBunExecutionArtifact
   readonly targets: readonly PrivateActivationCandidateTarget[]
 }
 
@@ -149,6 +150,7 @@ export function createPrivateActivationCandidateV5(
   project: PrivateRetainedPackageProject,
   resolutionValue: unknown,
   recipeValue?: PrivateActivationRecipe | readonly PrivateActivationRecipe[],
+  npmPreparation?: PrivateBunExecutionArtifact,
 ): PrivateActivationCandidateArtifactV5 {
   const retained = requirePrivateRetainedPackageProject(project)
   const resolution = requirePrivateRetainedResolutionObservation(resolutionValue)
@@ -224,6 +226,7 @@ export function createPrivateActivationCandidateV5(
       planningObservationDigest: resolution.planningObservationDigest,
       lockDigest: privateProjectLocalLockDigest(lock),
       declarationArtifact: retained.declarationArtifact,
+      ...(npmPreparation === undefined ? {} : { npmPreparation }),
       targets,
     },
     lock,
@@ -548,6 +551,10 @@ function normalizeCandidateV5(
   input: unknown,
   lock: PrivateProjectLocalLock,
 ): PrivateActivationCandidateV5 {
+  const hasNpmPreparation = Object.hasOwn(
+    plainObject(input, 'activation candidate/5'),
+    'npmPreparation',
+  )
   const root = exactObject(
     input,
     [
@@ -560,6 +567,7 @@ function normalizeCandidateV5(
       'planningObservationDigest',
       'lockDigest',
       'declarationArtifact',
+      ...(hasNpmPreparation ? ['npmPreparation'] : []),
       'targets',
     ],
     'activation candidate/5',
@@ -598,6 +606,12 @@ function normalizeCandidateV5(
   }
 
   const targets = normalizeCandidateTargets(root.targets, lock, 'activation candidate/5')
+  const npmPreparation = hasNpmPreparation
+    ? normalizePrivateBunExecutionArtifact(root.npmPreparation)
+    : undefined
+  const hasNpmPackages = Object.keys(lock.packages).some((path) => path.startsWith('npm:'))
+  if (hasNpmPackages !== hasNpmPreparation || (hasNpmPreparation && !npmPreparation?.preparation))
+    throw new TypeError('npm dependency preparation must cover the selected project dependencies')
   const observedSemanticDigest = requireDigest(root.observedSemanticDigest, 'observed semantic')
   const activationMeaningDigest = requireDigest(root.activationMeaningDigest, 'activation meaning')
   const expectedActivationMeaning = computeActivationMeaningDigest(observedSemanticDigest, targets)
@@ -624,6 +638,7 @@ function normalizeCandidateV5(
       closureDigest: requireDigest(declaration.closureDigest, 'declaration closure'),
       package: normalizePackageArtifactRef(declaration.package),
     }),
+    ...(npmPreparation === undefined ? {} : { npmPreparation }),
     targets,
   })
 }
