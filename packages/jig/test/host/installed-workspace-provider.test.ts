@@ -139,6 +139,16 @@ for (const location of ['member', 'root', 'nested'] as const) {
     const project = rootApplication ? directory : join(directory, 'apps/consumer')
     const putApp = (path: string, value: unknown) =>
       put(rootApplication ? path : `apps/consumer/${path}`, value)
+    const expectPreparation = async (preparations: number, assemblies: number) => {
+      const phases = (await readFile(join(evidence, `${sequence}.review.jsonl`), 'utf8'))
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line) as { phase?: string; kind: string })
+      const starts = (phase: string) =>
+        phases.filter((event) => event.phase === phase && event.kind === 'start').length
+      expect(starts('dependency-preparation')).toBe(preparations)
+      expect(starts('dependency-assembly')).toBe(assemblies)
+    }
     const run = async (args: string[], interrupt = false, currentDirectory = project) => {
       const commandTiming = startHostTestTiming(
         'workspace',
@@ -275,11 +285,12 @@ for (const location of ['member', 'root', 'nested'] as const) {
         name: 'echo-method',
         version: '1.0.0',
         type: 'module',
-        files: ['FLOW.ts', 'FLOW.contract.json'],
+        files: ['FLOW.ts', 'FLOW.contract.json', 'PROMPT.md'],
         dependencies: { 'is-number': '6.0.0' },
       })
       await put('packages/echo/FLOW.ts', peer)
       await put('packages/echo/FLOW.contract.json', contract)
+      await put('packages/echo/PROMPT.md', 'original prompt\n')
       setupTiming()
       // Source selections are relative to the CLI cwd, independently of its project argument.
       const review = await run(
@@ -295,6 +306,24 @@ for (const location of ['member', 'root', 'nested'] as const) {
         directory,
       )
       expect(review.exit, review.stdout + review.stderr).toBe(0)
+      if (location === 'member') {
+        expect(await run(['review', '--yes'])).toMatchObject({ exit: 0 })
+        await expectPreparation(0, 0)
+        // A caller code edit uses the already approved npm provider preparation.
+        await putApp('flows/caller/FLOW.ts', `// caller source edit\n${caller}`)
+        expect(await run(['review', '--yes'])).toMatchObject({ exit: 0 })
+        await expectPreparation(0, 0)
+        // A selected provider resource edit reassembles only its source.
+        await put('packages/echo/PROMPT.md', 'revised prompt\n')
+        expect(await run(['review', '--yes'])).toMatchObject({ exit: 0 })
+        await expectPreparation(0, 1)
+        await putApp(
+          'jig.ts',
+          `import {defineJig,discover} from '@jigging/jig'; export default defineJig({ flows:discover('flows'),bindings:discover('bindings'), defaultProviders: { 'https://example.org/contracts/echo': 'binding:echo' } });`,
+        )
+        expect(await run(['review', '--yes'])).toMatchObject({ exit: 0 })
+        await expectPreparation(0, 0)
+      }
       const result = await run([
         'run',
         'npm:echo-method',
@@ -366,6 +395,17 @@ for (const location of ['member', 'root', 'nested'] as const) {
       expect(JSON.parse(pinned.stdout)).toMatchObject({ output: 'retained' })
       expect(await readFile(join(project, 'jig.lock'), 'utf8')).toBe(before)
       await put('patches/is-number.patch', originalPatch)
+      if (location === 'member') {
+        await put(
+          'packages/echo/FLOW.ts',
+          peer.replace('output:request.params.input', 'output:"edited: " + request.params.input'),
+        )
+        expect(await run(['review', '--yes'])).toMatchObject({ exit: 0 })
+        await expectPreparation(0, 1)
+        const edited = await run(['run', 'flow:flows/caller', '--input', '"provider"', '--json'])
+        expect(edited.exit, edited.stdout + edited.stderr).toBe(0)
+        expect(JSON.parse(edited.stdout)).toMatchObject({ output: 'edited: provider' })
+      }
       // Registry preparation and patch pinning are proved above. Author and
       // repair stale locks with local workspaces, without resolving npm again.
       const workspaceManifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'))
@@ -438,6 +478,11 @@ for (const location of ['member', 'root', 'nested'] as const) {
       })
       const repaired = await run(['review', '--yes'])
       expect(repaired.exit, repaired.stdout + repaired.stderr).toBe(0)
+      if (location === 'root') {
+        const locked = await run(['review', '--yes'])
+        expect(locked.exit, locked.stdout + locked.stderr).toBe(0)
+        await expectPreparation(0, 0)
+      }
       const lockFile = join(directory, 'bun.lock')
       const validLock = await readFile(lockFile, 'utf8')
       const registryEntry =

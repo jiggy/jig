@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { CheckError } from '../../src/diagnostics.js'
 import { normalizePrivateBunExecutionLayout } from '../../src/internal/bun-execution-layout.js'
-import { captureDependencyFlows, resolvePackageRoot } from '../../src/internal/dependency-flows.js'
+import { captureDependencyFlows, packageRootResolver } from '../../src/internal/dependency-flows.js'
 import { projectError } from '../../src/internal/project-session-controller.js'
 import {
   type CapturedPackage,
@@ -203,9 +203,10 @@ test('package lookup respects consumer dependency scope and cannot select missin
     ],
   } as CapturedPackage
   const prepared = { captured, layout: { flowRoot: '', members: [], aliases: [] } }
-  expect(resolvePackageRoot(prepared, 'apps/app', 'echo')).toBe('apps/app/node_modules/echo')
-  expect(resolvePackageRoot(prepared, '', 'echo')).toBe('node_modules/echo')
-  expect(() => resolvePackageRoot(prepared, '', 'missing')).toThrow()
+  expect(packageRootResolver(prepared, 'apps/app')('echo')).toBe('apps/app/node_modules/echo')
+  const resolveFromRoot = packageRootResolver(prepared, '')
+  expect(resolveFromRoot('echo')).toBe('node_modules/echo')
+  expect(() => resolveFromRoot('missing')).toThrow()
 })
 
 test('ancestor workspace contract-field errors retain their authored location', async () => {

@@ -96,6 +96,15 @@ async function publishCapturedPackageExclusive(
       `Package/0 artifact exceeds the fixed ${PRIVATE_PACKAGE_ARTIFACT_STORE_LIMITS.artifactBytes}-byte alpha limit`,
     )
   }
+  const reference = packageArtifactRef(digest)
+  // An existing object needs byte verification, but no directory creation or sync.
+  try {
+    await inspectStoredPackageFiles(storeRoot, reference)
+    return await requireMatchingCapturedPackage(captured, reference)
+  } catch (error) {
+    if (!(error instanceof CheckError) || error.code !== 'PACKAGE_ARTIFACT_MISSING') throw error
+  }
+
   const location = await openArtifactShard(storeRoot, digest, true)
   const stage = privateChildLocation(location.directory, `.stage-${process.pid}-${randomUUID()}`)
   let stageHandle: FileHandle | undefined
@@ -104,22 +113,14 @@ async function publishCapturedPackageExclusive(
   let failure: unknown
 
   try {
-    const existing = await tryCapturePackageArtifactFile(
+    const existing = await verifyExistingPackageArtifactFile(
       location.finalPath,
       digest,
       `stored Package/0 ${digest}`,
       location.ownerUid,
     )
-    if (existing !== undefined) {
-      await existing.dispose()
-      const observedDigest = await digestCapturedPackage(captured)
-      if (observedDigest !== digest) {
-        invalid(
-          'PACKAGE_ARTIFACT_SOURCE_MISMATCH',
-          `captured Package/0 bytes produced ${observedDigest}, not ${digest}`,
-        )
-      }
-      return packageArtifactRef(digest)
+    if (existing) {
+      return await requireMatchingCapturedPackage(captured, reference)
     }
 
     const retainedBytes = await retainedStoreBytes(storeRoot, location.ownerUid)
@@ -150,13 +151,13 @@ async function publishCapturedPackageExclusive(
     await stageHandle.close()
     stageHandle = undefined
 
-    const staged = await capturePackageArtifactFile(
+    await readPackageArtifactFile(
       stage,
       digest,
       'staged Package/0 artifact',
       location.ownerUid,
+      false,
     )
-    await staged.dispose()
 
     try {
       await link(stage, location.finalPath)
@@ -174,13 +175,13 @@ async function publishCapturedPackageExclusive(
       await unlink(stage)
       stageExists = false
       await location.directory.sync()
-      const existing = await capturePackageArtifactFile(
+      await readPackageArtifactFile(
         location.finalPath,
         digest,
         `stored Package/0 ${digest}`,
         location.ownerUid,
+        false,
       )
-      await existing.dispose()
       result = packageArtifactRef(digest)
       return result
     }
@@ -261,19 +262,38 @@ export async function captureStoredPackage(
   storeRoot: PrivateFileLocation,
   reference: PackageArtifactRef,
 ): Promise<CapturedPackage> {
+  const parsed = await readStoredPackage(storeRoot, reference, true)
+  return createCapturedPackage(parsed.label, parsed.files, parsed.digest, parsed.backing!)
+}
+
+/** Recheck complete retained bytes when the caller needs file records but no byte snapshot. */
+export async function inspectStoredPackageFiles(
+  storeRoot: PrivateFileLocation,
+  reference: PackageArtifactRef,
+): Promise<readonly CapturedFile[]> {
+  return (await readStoredPackage(storeRoot, reference, false)).files
+}
+
+async function readStoredPackage(
+  storeRoot: PrivateFileLocation,
+  reference: PackageArtifactRef,
+  copy: boolean,
+) {
   const digest = parsePackageArtifactRef(reference)
+  const label = `stored Package/0 ${digest}`
   let location: ArtifactShard | undefined
-  let captured: CapturedPackage | undefined
+  let parsed: Awaited<ReturnType<typeof readPackageArtifactFile>> | undefined
   try {
     location = await openArtifactShard(storeRoot, digest, false)
     // Publication synchronizes both the artifact and its shard before it
     // returns a reference. Acquisition rechecks the exact inode and complete
     // Package/0 digest; syncing an unchanged directory here adds no evidence.
-    captured = await capturePackageArtifactFile(
+    parsed = await readPackageArtifactFile(
       location.finalPath,
       digest,
-      `stored Package/0 ${digest}`,
+      label,
       location.ownerUid,
+      copy,
     )
   } catch (error) {
     if (hasCode(error, 'ENOENT')) {
@@ -291,17 +311,31 @@ export async function captureStoredPackage(
       try {
         await location.directory.close()
       } catch (error) {
-        await captured?.dispose()
+        await parsed?.backing?.dispose()
         // biome-ignore lint/correctness/noUnsafeFinally: Do not expose a capture when its shard failed to close.
         throw error
       }
     }
   }
-  return captured!
+  return { ...parsed!, label, digest }
 }
 
 function packageArtifactRef(digest: PackageDigest): PackageArtifactRef {
   return Object.freeze({ kind: ARTIFACT_KIND, digest })
+}
+
+async function requireMatchingCapturedPackage(
+  captured: CapturedPackage,
+  reference: PackageArtifactRef,
+): Promise<PackageArtifactRef> {
+  const observedDigest = await digestCapturedPackage(captured)
+  if (observedDigest !== reference.digest) {
+    invalid(
+      'PACKAGE_ARTIFACT_SOURCE_MISMATCH',
+      `captured Package/0 bytes produced ${observedDigest}, not ${reference.digest}`,
+    )
+  }
+  return reference
 }
 
 /** Normalize an untrusted value at a private PackageArtifactRef boundary. */
@@ -494,16 +528,17 @@ function requireProtectedDirectory(
   }
 }
 
-async function tryCapturePackageArtifactFile(
+async function verifyExistingPackageArtifactFile(
   path: PrivateFileLocation,
   expectedDigest: PackageDigest,
   sourceLabel: string,
   expectedOwnerUid: bigint,
-): Promise<CapturedPackage | undefined> {
+): Promise<boolean> {
   try {
-    return await capturePackageArtifactFile(path, expectedDigest, sourceLabel, expectedOwnerUid)
+    await readPackageArtifactFile(path, expectedDigest, sourceLabel, expectedOwnerUid, false)
+    return true
   } catch (error) {
-    if (hasCode(error, 'ENOENT')) return undefined
+    if (hasCode(error, 'ENOENT')) return false
     throw error
   }
 }
@@ -562,12 +597,13 @@ async function retainedStoreBytes(
   return total > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(total)
 }
 
-async function capturePackageArtifactFile(
+async function readPackageArtifactFile(
   path: PrivateFileLocation,
   expectedDigest: PackageDigest,
   sourceLabel: string,
   expectedOwnerUid: bigint,
-): Promise<CapturedPackage> {
+  copy: boolean,
+): Promise<{ readonly files: readonly CapturedFile[]; readonly backing?: CapturedPackageBacking }> {
   let handle: FileHandle | undefined
   let snapshot: FileHandle | undefined
   try {
@@ -580,7 +616,7 @@ async function capturePackageArtifactFile(
         `Package/0 artifact exceeds the fixed ${PRIVATE_PACKAGE_ARTIFACT_STORE_LIMITS.artifactBytes}-byte alpha limit`,
       )
     }
-    snapshot = await openAnonymousArchiveSnapshot()
+    if (copy) snapshot = await openAnonymousArchiveSnapshot()
     const parsed = await parsePackageArchive(handle, before, expectedDigest, snapshot)
     const after = await handle.stat({ bigint: true })
     if (!sameStableFile(before, after))
@@ -588,9 +624,12 @@ async function capturePackageArtifactFile(
     requireArtifactFile(after, sourceLabel, expectedOwnerUid)
     await requirePathIdentity(path, after, sourceLabel)
 
-    const backing = await sealArchiveSnapshot(snapshot, Number(before.size), parsed.records)
+    const backing =
+      snapshot === undefined
+        ? undefined
+        : await sealArchiveSnapshot(snapshot, Number(before.size), parsed.records)
     snapshot = undefined
-    return createCapturedPackage(sourceLabel, parsed.files, expectedDigest, backing)
+    return { files: parsed.files, ...(backing === undefined ? {} : { backing }) }
   } catch (error) {
     if (error instanceof CheckError && error.code.startsWith('PACKAGE_ARTIFACT_')) throw error
     if (hasCode(error, 'ENOENT')) throw error
@@ -619,20 +658,29 @@ async function parsePackageArchive(
   handle: FileHandle,
   information: BigIntStats,
   expectedDigest: PackageDigest,
-  snapshot: FileHandle,
+  snapshot: FileHandle | undefined,
 ): Promise<{
   readonly files: readonly CapturedFile[]
   readonly records: readonly ArchiveRecord[]
 }> {
   const hash = createHash('sha256')
+  const archiveSize = Number(information.size)
+  let block: Uint8Array = new Uint8Array(0)
+  let blockEnd = 0
   let position = 0
 
-  async function readHashed(length: number, description: string): Promise<Uint8Array> {
-    const bytes = await readExact(handle, position, length, description)
-    position += length
-    hash.update(bytes)
+  async function readBlock(description: string): Promise<void> {
+    block = await readExact(
+      handle,
+      blockEnd,
+      Math.min(COPY_CHUNK_BYTES, archiveSize - blockEnd),
+      description,
+    )
+    blockEnd += block.byteLength
+    hash.update(block)
+    if (snapshot === undefined) return
     try {
-      await writeAll(snapshot, bytes)
+      await writeAll(snapshot, block)
     } catch (error) {
       if (isResourceError(error)) throw error
       unavailable(
@@ -640,14 +688,31 @@ async function parsePackageArchive(
         `cannot copy verified Package/0 bytes into the invocation snapshot: ${errorText(error)}`,
       )
     }
+  }
+
+  async function readField(length: number, description: string): Promise<Uint8Array> {
+    if (position + length > archiveSize)
+      artifactCorrupt(`stored artifact ended during ${description}`)
+    const blockOffset = block.byteLength - (blockEnd - position)
+    if (position + length <= blockEnd) {
+      position += length
+      return block.subarray(blockOffset, blockOffset + length)
+    }
+    const tail = block.subarray(blockOffset)
+    await readBlock(description)
+    position += length
+    if (tail.byteLength === 0) return block.subarray(0, length)
+    const bytes = new Uint8Array(length)
+    bytes.set(tail)
+    bytes.set(block.subarray(0, length - tail.byteLength), tail.byteLength)
     return bytes
   }
 
-  const header = await readHashed(HEADER.byteLength, 'Package/0 header')
+  const header = await readField(HEADER.byteLength, 'Package/0 header')
   if (!Buffer.from(header).equals(HEADER))
     artifactCorrupt('stored artifact has the wrong Package/0 header')
   const count = bigintToNumber(
-    readUnsigned(await readHashed(8, 'Package/0 file count')),
+    readUnsigned(await readField(8, 'Package/0 file count')),
     'file count',
   )
   if (count > PACKAGE_1_LIMITS.files)
@@ -657,16 +722,16 @@ async function parsePackageArchive(
   let totalBytes = 0
   let previousPath: string | undefined
   for (let index = 0; index < count; index += 1) {
-    const marker = await readHashed(1, 'Package/0 record marker')
+    const marker = await readField(1, 'Package/0 record marker')
     if (marker[0] !== 0x01)
       artifactCorrupt('stored artifact has an invalid Package/0 record marker')
     const pathBytes = bigintToNumber(
-      readUnsigned(await readHashed(4, 'Package/0 path length')),
+      readUnsigned(await readField(4, 'Package/0 path length')),
       'path length',
     )
     if (pathBytes < 1 || pathBytes > PACKAGE_1_MAX_PATH_BYTES)
       artifactCorrupt('stored artifact has an invalid Package/0 path length')
-    const rawPath = await readHashed(pathBytes, 'Package/0 path')
+    const rawPath = await readField(pathBytes, 'Package/0 path')
     let logicalPath: string
     try {
       logicalPath = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(rawPath)
@@ -680,7 +745,7 @@ async function parsePackageArchive(
     previousPath = logicalPath
 
     const size = bigintToNumber(
-      readUnsigned(await readHashed(8, 'Package/0 content length')),
+      readUnsigned(await readField(8, 'Package/0 content length')),
       'content length',
     )
     if (size > PACKAGE_1_LIMITS.fileBytes)
@@ -690,12 +755,10 @@ async function parsePackageArchive(
       artifactCorrupt('stored artifact exceeds the Package/0 total-content limit')
     }
     const offset = position
-    let remaining = size
-    while (remaining > 0) {
-      const length = Math.min(COPY_CHUNK_BYTES, remaining)
-      await readHashed(length, `Package/0 content ${logicalPath}`)
-      remaining -= length
-    }
+    if (position + size > archiveSize)
+      artifactCorrupt(`stored artifact ended during Package/0 content ${logicalPath}`)
+    while (position + size > blockEnd) await readBlock(`Package/0 content ${logicalPath}`)
+    position += size
     records.push(Object.freeze({ path: logicalPath, size, offset }))
   }
 

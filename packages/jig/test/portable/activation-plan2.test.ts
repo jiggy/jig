@@ -126,6 +126,7 @@ function readyCandidateFixture(
         ? undefined
         : {
             inputDigest: preparationInputDigest,
+            sourceDigest: digest('source-capture'),
             package: { kind: 'flow-package/0', digest: digest(executionPackage) },
           },
     ),
@@ -463,6 +464,7 @@ describe('private Candidate/5', () => {
       execution: {
         preparation: {
           inputDigest: digest('workspace-input'),
+          sourceDigest: digest('source-capture'),
           package: { kind: 'flow-package/0', digest: digest('prepared') },
         },
       },

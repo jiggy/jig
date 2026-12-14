@@ -81,8 +81,7 @@ export interface PrivateBunDirectRecipe {
   readonly tools: Readonly<Record<string, PrivateOfflineToolRuntime>>
 }
 
-/** Plan one exact, dependency-closed Bun FLOW.ts Run. */
-export async function planPrivateBunDirectRun(input: {
+interface PrivateBunDirectRunInput {
   readonly request: PrivateActivationRequest
   readonly installedSupport: PrivateInstalledBunSupport
   readonly backend: PrivateExecutionBackend
@@ -91,12 +90,35 @@ export async function planPrivateBunDirectRun(input: {
   readonly httpGrants?: PrivateHttpGrants | undefined
   readonly acpResources?: PrivateAcpResources | undefined
   readonly signal?: AbortSignal | undefined
-}): Promise<PrivateBunDirectRecipe> {
+}
+
+/** Plan one exact, dependency-closed Bun Run. */
+export async function planPrivateBunDirectRun(
+  input: PrivateBunDirectRunInput,
+): Promise<PrivateBunDirectRecipe> {
   const backend = requirePrivateExecutionBackend(input.backend)
-  const fields = await describePrivateBunDirectRun(
-    input,
-    async () => (await backend.observeMechanism()).support,
-  )
+  return mintRecipe(input, backend, async () => (await backend.observeMechanism()).support)
+}
+
+/** Observe one current mechanism for one Candidate. Launch still makes its own observation. */
+export function privateBunReviewPlanner(
+  input: Omit<PrivateBunDirectRunInput, 'request' | 'execution' | 'selector'>,
+): (
+  request: PrivateActivationRequest,
+  execution: PrivateBunExecutionArtifact,
+) => Promise<PrivateBunDirectRecipe> {
+  const backend = requirePrivateExecutionBackend(input.backend)
+  let observed: Promise<PrivateExecutionBackendMechanismSupport> | undefined
+  const observe = () => (observed ??= backend.observeMechanism().then(({ support }) => support))
+  return (request, execution) => mintRecipe({ ...input, request, execution }, backend, observe)
+}
+
+async function mintRecipe(
+  input: PrivateBunDirectRunInput,
+  backend: PrivateExecutionBackend,
+  observeSupport: () => Promise<PrivateExecutionBackendMechanismSupport>,
+): Promise<PrivateBunDirectRecipe> {
+  const fields = await describePrivateBunDirectRun(input, observeSupport)
   const recipe = Object.freeze({ ...fields, backend })
   authenticRecipes.add(recipe)
   return recipe

@@ -23,10 +23,7 @@ import {
   projectInvocationRequirements,
   type RunTargetIdentity,
 } from '../project/package-project.js'
-import {
-  type PrivateActivationRequest,
-  requirePrivateActivationRequest,
-} from '../project/package-resolution.js'
+import type { PrivateActivationRequest } from '../project/package-resolution.js'
 import { flowSelector } from '../project/package-selector.js'
 import {
   openPrivateProjectRoot,
@@ -53,7 +50,6 @@ import {
   privateActivationPlanDigestV2,
   requirePrivateCreatedActivationCandidateV5,
 } from './activation-admission.js'
-import { privateActivationTargetKey } from './activation-planning.js'
 import {
   readPrivateAttemptCheckpoint,
   readPrivateAttemptCheckpointFiles,
@@ -99,6 +95,7 @@ import {
 import { normalizePrivateBootDeadline } from './native-clock.js'
 import {
   captureStoredPackage,
+  inspectStoredPackageFiles,
   normalizePackageArtifactRef,
   type PackageArtifactRef,
 } from './package-artifact-store.js'
@@ -515,11 +512,8 @@ interface PrivateActivationPlanningSnapshot {
     readonly revision: number | null
     readonly digest: string | null
   }
-  readonly admittedCandidate: PrivateActivationCandidateArtifactV5 | null
-}
-
-export interface PrivateAdmittedExecutionReuse {
-  readonly execution: PrivateBunExecutionArtifact
+  readonly admittedPreparations: ReadonlyMap<string, PrivateBunExecutionArtifact>
+  readonly admittedNpmPreparation: PrivateBunExecutionArtifact | undefined
 }
 
 export interface PrivateActivationReviewPlan {
@@ -685,17 +679,26 @@ export async function capturePrivateActivationPlanningBase(input: {
     const base = await immediate(owner, () => {
       const candidate = readCandidateHead(owner.database, owner.root)
       const admission = readAdmissionHead(owner.database, owner.root)
-      let admittedCandidate: PrivateActivationCandidateArtifactV5 | null = null
+      const admittedPreparations = new Map<string, PrivateBunExecutionArtifact>()
+      let admittedNpmPreparation: PrivateBunExecutionArtifact | undefined
       if (admission.revision !== null) {
         const receipt = loadAndCrossCheckAdmission(
           owner.database,
           requireAdmissionRow(owner.database, admission.revision),
           owner.root,
         )
-        admittedCandidate = loadCandidateRow(
+        const admittedCandidate = loadCandidateRow(
           requireCandidateRow(owner.database, BigInt(receipt.admission.candidateRevision)),
         )
         requireCandidateRoot(admittedCandidate, owner.root)
+        admittedNpmPreparation = admittedCandidate.candidate.npmPreparation
+        for (const { request, disposition } of admittedCandidate.candidate.targets)
+          if (
+            disposition.state === 'ready' &&
+            disposition.execution.preparation !== undefined &&
+            !admittedPreparations.has(request.packagePath)
+          )
+            admittedPreparations.set(request.packagePath, disposition.execution)
       }
       const snapshot = Object.freeze({
         projectRoot: Object.freeze({
@@ -716,7 +719,8 @@ export async function capturePrivateActivationPlanningBase(input: {
               ? null
               : requireAdmissionRow(owner.database, admission.revision).admission_digest,
         }),
-        admittedCandidate,
+        admittedPreparations,
+        admittedNpmPreparation,
       })
       const token = Object.freeze({}) as PrivateActivationPlanningBase
       authenticPlanningBases.set(token, snapshot)
@@ -733,26 +737,21 @@ export async function capturePrivateActivationPlanningBase(input: {
 }
 
 /**
- * Reopen preparation evidence for the same exact target and package location.
+ * Find preparation evidence for the same package location, independently of target selection.
  * It is not authority for the fresh request. The opaque planning base ties it to the heads
  * that final Candidate publication will compare-and-set.
  */
-export function readPrivateAdmittedExecutionReuse(input: {
-  readonly planningBase: PrivateActivationPlanningBase
-  readonly request: PrivateActivationRequest
-}): PrivateAdmittedExecutionReuse | undefined {
-  const base = requirePrivateActivationPlanningBase(input.planningBase)
-  const request = requirePrivateActivationRequest(input.request)
-  const target = base.admittedCandidate?.candidate.targets.find(
-    (candidate) =>
-      privateActivationTargetKey(candidate.request.target) ===
-        privateActivationTargetKey(request.target) &&
-      candidate.request.packagePath === request.packagePath,
-  )
-  if (target?.disposition.state !== 'ready') return undefined
-  return Object.freeze({
-    execution: target.disposition.execution,
-  })
+export function readPrivateAdmittedExecutionReuse(
+  planningBase: PrivateActivationPlanningBase,
+  packagePath: string,
+): PrivateBunExecutionArtifact | undefined {
+  return requirePrivateActivationPlanningBase(planningBase).admittedPreparations.get(packagePath)
+}
+
+export function readPrivateAdmittedNpmPreparation(
+  planningBase: PrivateActivationPlanningBase,
+): PrivateBunExecutionArtifact | undefined {
+  return requirePrivateActivationPlanningBase(planningBase).admittedNpmPreparation
 }
 
 /**
@@ -3531,7 +3530,7 @@ export async function applyPrivateActivationReviewPlan(input: {
         const activeCandidate = loadCandidateRow(activeCandidateRow)
         requireCandidateRoot(activeCandidate, owner.root)
         if (
-          activeCandidate.candidate.activationMeaningDigest !== plan.activationMeaningDigest ||
+          !sameCandidateMeaning(activeCandidate, candidate) ||
           activeCandidate.candidate.lockDigest !== plan.proposed.lockDigest ||
           !sameBytes(
             encodePrivateProjectLocalLock(activeCandidate.lock),
@@ -6123,6 +6122,19 @@ function advanceCandidateHead(
  * pre-capture-base atomic publication path. The caller owns the surrounding
  * immediate transaction and has already authenticated the proposed row.
  */
+function sameCandidateMeaning(
+  left: PrivateActivationCandidateArtifactV5,
+  right: PrivateActivationCandidateArtifactV5,
+): boolean {
+  return (
+    left.candidate.activationMeaningDigest === right.candidate.activationMeaningDigest &&
+    sameBytes(
+      canonicalJson((left.candidate.npmPreparation ?? null) as unknown as JsonValue),
+      canonicalJson((right.candidate.npmPreparation ?? null) as unknown as JsonValue),
+    )
+  )
+}
+
 async function classifyAndPersistPrivateActivationReview(
   owner: StateOwner,
   candidateRow: CandidateRow,
@@ -6155,9 +6167,7 @@ async function classifyAndPersistPrivateActivationReview(
     const activeCandidate = loadCandidateRow(activeCandidateRow)
     requireCandidateRoot(activeCandidate, owner.root)
     baseCandidate = activeCandidate
-    const sameMeaning =
-      activeCandidate.candidate.activationMeaningDigest ===
-      candidate.candidate.activationMeaningDigest
+    const sameMeaning = sameCandidateMeaning(activeCandidate, candidate)
     const sameLock =
       activeCandidate.candidate.lockDigest === candidate.candidate.lockDigest &&
       sameBytes(
@@ -6298,8 +6308,7 @@ function requireDerivedPlanOperation(
       base.lockDigest !== baseCandidate.candidate.lockDigest
     )
       corrupt('review plan base admission does not match its activation candidate')
-    const sameMeaning =
-      baseCandidate.candidate.activationMeaningDigest === proposed.candidate.activationMeaningDigest
+    const sameMeaning = sameCandidateMeaning(baseCandidate, proposed)
     const sameLock =
       baseCandidate.candidate.lockDigest === proposed.candidate.lockDigest &&
       sameBytes(
@@ -6751,21 +6760,10 @@ async function reacquireCandidateArtifacts(
   const inspections = new Map<string, InspectedPackage>()
   let failure: unknown
   try {
-    const digests = new Set<string>([
-      candidate.candidate.declarationArtifact.package.digest,
+    const snapshotDigests = new Set([
       ...Object.values(candidate.lock.packages).map((entry) => entry.digest),
       ...Object.values(candidate.lock.bindings).flatMap((entry) =>
         Object.values(entry.attachments ?? {}).map((item) => item.digest),
-      ),
-      ...candidate.candidate.targets.flatMap((target) =>
-        target.disposition.state === 'ready'
-          ? [
-              target.disposition.execution.package.digest,
-              ...(target.disposition.execution.preparation === undefined
-                ? []
-                : [target.disposition.execution.preparation.package.digest]),
-            ]
-          : [],
       ),
       ...candidate.candidate.targets.flatMap(({ request }) =>
         Object.values(request.slots).flatMap((route) =>
@@ -6777,9 +6775,31 @@ async function reacquireCandidateArtifacts(
         ),
       ),
     ])
+    const digests = new Set([
+      ...snapshotDigests,
+      candidate.candidate.declarationArtifact.package.digest,
+      ...(candidate.candidate.npmPreparation === undefined
+        ? []
+        : [
+            candidate.candidate.npmPreparation.package.digest,
+            candidate.candidate.npmPreparation.preparation!.package.digest,
+          ]),
+      ...candidate.candidate.targets.flatMap((target) =>
+        target.disposition.state === 'ready'
+          ? [
+              target.disposition.execution.package.digest,
+              ...(target.disposition.execution.preparation === undefined
+                ? []
+                : [target.disposition.execution.preparation.package.digest]),
+            ]
+          : [],
+      ),
+    ])
     for (const digest of [...digests].sort()) {
       const reference = normalizePackageArtifactRef({ kind: 'flow-package/0', digest })
-      captures.set(digest, await captureStoredPackage(packageStoreRoot, reference))
+      if (snapshotDigests.has(digest))
+        captures.set(digest, await captureStoredPackage(packageStoreRoot, reference))
+      else await inspectStoredPackageFiles(packageStoreRoot, reference)
     }
     for (const [path, expected] of Object.entries(candidate.lock.packages)) {
       const captured = captures.get(expected.digest)

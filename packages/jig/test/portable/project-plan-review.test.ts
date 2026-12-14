@@ -737,6 +737,7 @@ describe('private project Plan review', () => {
           ...target.disposition.execution,
           preparation: {
             inputDigest: `sha256:${'b'.repeat(64)}`,
+            sourceDigest: target.disposition.execution.package.digest,
             package: target.disposition.execution.package,
           },
         },

@@ -99,7 +99,7 @@ export async function capturePrivateBunDependencies(
   sourcePaths: ReadonlySet<string>,
 ): Promise<CapturedPackage> {
   const files = prepared.files.filter(({ path }) => !sourcePaths.has(path))
-  requireDependencyFiles(files)
+  requirePrivateBunDependencyFiles(files)
   return captureView('retained Bun dependencies', files, () => prepared)
 }
 
@@ -111,7 +111,7 @@ export async function assemblePrivateBunExecution(input: {
   readonly dependencies: CapturedPackage
   readonly layout: PrivateBunExecutionLayout
 }): Promise<CapturedPackage> {
-  requireDependencyFiles(input.dependencies.files)
+  requirePrivateBunDependencyFiles(input.dependencies.files)
   const source = input.source.files.filter(({ path }) => input.sourcePaths.has(path))
   const sourcePaths = new Set(source.map(({ path }) => path))
   const files = [...source, ...input.dependencies.files].sort((a, b) =>
@@ -133,11 +133,22 @@ export async function assemblePrivateBunExecution(input: {
       'fresh source conflicts with the retained dependency layout',
     )
   }
-  const limits = privateBunPreparationLimits('production', input.dependencyLimits)
-  const count = files.length + input.layout.aliases.length
+  assertPrivateBunReusedOutputLimits(files, input.layout, input.dependencyLimits)
+  return captureView('fresh Bun execution image', files, (path) =>
+    sourcePaths.has(path) ? input.source : input.dependencies,
+  )
+}
+
+export function assertPrivateBunReusedOutputLimits(
+  files: readonly CapturedFile[],
+  layout: PrivateBunExecutionLayout,
+  dependencyLimits?: DependencyPreparationOutputLimits,
+): void {
+  const limits = privateBunPreparationLimits('production', dependencyLimits)
+  const count = files.length + layout.aliases.length
   const bytes = files.reduce(
     (sum, file) => sum + file.size,
-    Buffer.byteLength(JSON.stringify(input.layout)),
+    Buffer.byteLength(JSON.stringify(layout)),
   )
   const preparationLimit =
     count > limits.preparedFiles
@@ -156,12 +167,9 @@ export async function assemblePrivateBunExecution(input: {
       undefined,
       preparationLimit,
     )
-  return captureView('fresh Bun execution image', files, (path) =>
-    sourcePaths.has(path) ? input.source : input.dependencies,
-  )
 }
 
-function requireDependencyFiles(files: readonly CapturedFile[]): void {
+export function requirePrivateBunDependencyFiles(files: readonly CapturedFile[]): void {
   if (files.some(({ path }) => path !== 'bun.lock' && !path.split('/').includes('node_modules')))
     throw failure(
       'PACKAGE_BUN_PROTOCOL',

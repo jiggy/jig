@@ -90,29 +90,39 @@ export interface PrivateBunExecutionArtifact {
 
 export interface PrivateBunPreparationEvidence {
   readonly inputDigest: string
+  readonly sourceDigest: string
   readonly package: PackageArtifactRef
 }
 
+const normalizedExecutionArtifacts = new WeakSet<object>()
+
 export function normalizePrivateBunExecutionArtifact(value: unknown): PrivateBunExecutionArtifact {
+  if (value !== null && typeof value === 'object' && normalizedExecutionArtifacts.has(value))
+    return value as PrivateBunExecutionArtifact
   const record = exact(value, ['package', 'layout'], ['preparation'])
   let preparation: PrivateBunPreparationEvidence | undefined
   if (Object.hasOwn(record, 'preparation')) {
-    const evidence = exact(record.preparation, ['inputDigest', 'package'])
+    const evidence = exact(record.preparation, ['inputDigest', 'sourceDigest', 'package'])
     if (
       typeof evidence.inputDigest !== 'string' ||
-      !/^sha256:[0-9a-f]{64}$/.test(evidence.inputDigest)
+      !/^sha256:[0-9a-f]{64}$/.test(evidence.inputDigest) ||
+      typeof evidence.sourceDigest !== 'string' ||
+      !/^sha256:[0-9a-f]{64}$/.test(evidence.sourceDigest)
     )
       invalid()
     preparation = Object.freeze({
       inputDigest: evidence.inputDigest,
+      sourceDigest: evidence.sourceDigest,
       package: normalizePackageArtifactRef(exact(evidence.package, ['kind', 'digest'])),
     })
   }
-  return Object.freeze({
+  const artifact = Object.freeze({
     package: normalizePackageArtifactRef(exact(record.package, ['kind', 'digest'])),
     layout: normalizePrivateBunExecutionLayout(record.layout),
     ...(preparation === undefined ? {} : { preparation }),
   })
+  normalizedExecutionArtifacts.add(artifact)
+  return artifact
 }
 
 export function privateBunExecutionArtifact(

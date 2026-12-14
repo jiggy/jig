@@ -29,6 +29,7 @@ import type { DeclarationSourceObservation } from './declaration-source.js'
 import { entrypointWords, parseProjectEntrypoint } from './entrypoint.js'
 import type { ProjectEvaluation } from './evaluation.js'
 import {
+  type CapturedFlowMember,
   type CapturedFlowSource,
   captureOpenedFlowSource,
   type FlowDiscoveryObservation,
@@ -140,6 +141,18 @@ export async function retainOpenedPackageProject(
   options: PrivateRetainedOpenedProjectOptions,
   signal?: AbortSignal,
 ): Promise<PrivateRetainedPackageProject> {
+  return withRetainedOpenedPackageProject(options, (project) => project, signal)
+}
+
+/** Borrow fresh local Flow snapshots until the callback settles, then release all source. */
+export async function withRetainedOpenedPackageProject<T>(
+  options: PrivateRetainedOpenedProjectOptions,
+  use: (
+    project: PrivateRetainedPackageProject,
+    localFlows: readonly CapturedFlowMember[],
+  ) => T | Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   const root = requirePrivateProjectRoot(options.projectRoot)
   let bootstrap: CapturedAuthorClosure | undefined
   let closure: CapturedAuthorClosure | undefined
@@ -303,20 +316,18 @@ export async function retainOpenedPackageProject(
     await root.verify()
 
     const linkInput = {
-        flows: retainedFlows,
-        ...(project.value.entrypoint === undefined ? {} : { entrypoint: project.value.entrypoint }),
-        grants: grantSource.grants,
-        ...(project.value.defaultProviders === undefined
-          ? {}
-          : { defaultProviders: project.value.defaultProviders }),
-        bindings: bindings.map(({ sourcePath, evaluation, attachments, retainedEvaluations }) => ({
-          sourcePath,
-          definition: evaluation.value,
-          ...(attachments === undefined ? {} : { capturedAttachments: attachments }),
-          ...(retainedEvaluations === undefined
-            ? {}
-            : { capturedEvaluations: retainedEvaluations }),
-        })),
+      flows: retainedFlows,
+      ...(project.value.entrypoint === undefined ? {} : { entrypoint: project.value.entrypoint }),
+      grants: grantSource.grants,
+      ...(project.value.defaultProviders === undefined
+        ? {}
+        : { defaultProviders: project.value.defaultProviders }),
+      bindings: bindings.map(({ sourcePath, evaluation, attachments, retainedEvaluations }) => ({
+        sourcePath,
+        definition: evaluation.value,
+        ...(attachments === undefined ? {} : { capturedAttachments: attachments }),
+        ...(retainedEvaluations === undefined ? {} : { capturedEvaluations: retainedEvaluations }),
+      })),
     }
     let selectedAgent = options.agentOverride
     let linked: PackageProjectValue
@@ -395,7 +406,7 @@ export async function retainOpenedPackageProject(
       linked,
     })
     authenticProjects.add(value)
-    return value
+    return await use(value, flowSource.members)
   } catch (error) {
     operationFailure = error
     throw error

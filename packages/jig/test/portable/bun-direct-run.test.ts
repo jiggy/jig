@@ -218,7 +218,9 @@ describe('private Bun direct identity inspection', () => {
           execution: privateBunExecutionArtifact(
             executionPackage,
             value,
-            inputDigest === undefined ? undefined : { inputDigest, package: executionPackage },
+            inputDigest === undefined
+              ? undefined
+              : { inputDigest, sourceDigest: request.package.digest, package: executionPackage },
           ),
         },
         SUPPORT,

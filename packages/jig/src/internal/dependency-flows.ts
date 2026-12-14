@@ -46,6 +46,7 @@ export async function captureDependencyFlows(input: {
   )
   let workspace: PrivateBunWorkspace | undefined
   let prepared: PrivatePreparedBunPackage | undefined
+  let retained = false
   const members: CapturedFlowMember[] = []
   try {
     const manifest = await readManifest(metadata, 'package.json')
@@ -76,10 +77,11 @@ export async function captureDependencyFlows(input: {
       ...(input.sourceRoots === undefined ? {} : { sourceRoots: input.sourceRoots }),
     })
     prepared = await input.prepare(workspace?.captured ?? metadata, workspace)
+    const resolveRoot = packageRootResolver(prepared, workspace?.target ?? '')
     for (const selector of input.selectors) {
       input.signal.throwIfAborted()
       const name = npmPackageName(selector)
-      const packageRoot = resolvePackageRoot(prepared, workspace?.target ?? '', name)
+      const packageRoot = resolveRoot(name)
       const captured = await subtree(prepared.captured, packageRoot)
       try {
         const installed = await readManifest(captured, 'package.json')
@@ -122,8 +124,7 @@ export async function captureDependencyFlows(input: {
       }
     }
     await input.root.verify()
-    const retained = prepared
-    prepared = undefined
+    retained = true
     return Object.freeze({
       observations: Object.freeze([
         { kind: 'members' as const, members: Object.freeze([...input.selectors]) },
@@ -133,7 +134,7 @@ export async function captureDependencyFlows(input: {
         try {
           await Promise.all(members.map((member) => member.captured.dispose()))
         } finally {
-          await retained.captured.dispose()
+          await disposePreparation()
         }
       },
     })
@@ -141,6 +142,10 @@ export async function captureDependencyFlows(input: {
     await Promise.all(members.map((member) => member.captured.dispose()))
     throw error
   } finally {
+    if (!retained) await disposePreparation()
+  }
+
+  async function disposePreparation(): Promise<void> {
     try {
       await prepared?.captured.dispose()
     } finally {
@@ -154,24 +159,25 @@ export async function captureDependencyFlows(input: {
 }
 
 /** Match installer-owned aliases, never live filesystem links or JS exports. */
-export function resolvePackageRoot(
+export function packageRootResolver(
   prepared: PrivatePreparedBunPackage,
   from: string,
-  name: string,
-): string {
+): (name: string) => string {
   const paths = new Set(prepared.captured.files.map((file) => file.path))
   const aliases = new Map(prepared.layout.aliases.map((alias) => [alias.path, alias.target]))
-  for (let directory = from; ; directory = posix.dirname(directory)) {
-    const request = posix.join(directory, 'node_modules', name)
-    const target = aliases.get(request) ?? request
-    if (paths.has(`${target}/package.json`)) return target
-    if (directory === '' || directory === '.') break
+  return (name) => {
+    for (let directory = from; ; directory = posix.dirname(directory)) {
+      const request = posix.join(directory, 'node_modules', name)
+      const target = aliases.get(request) ?? request
+      if (paths.has(`${target}/package.json`)) return target
+      if (directory === '' || directory === '.') break
+    }
+    invalid(
+      'PROJECT_DEPENDENCY_MISSING',
+      'Bun did not install the selected declared Flow dependency',
+      `npm:${name}`,
+    )
   }
-  invalid(
-    'PROJECT_DEPENDENCY_MISSING',
-    'Bun did not install the selected declared Flow dependency',
-    `npm:${name}`,
-  )
 }
 
 async function readManifest(

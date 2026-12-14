@@ -12,13 +12,15 @@ import {
 import { RootAdministrationError, type RootRunTerminal } from '../administration/root.js'
 import { CheckError } from '../diagnostics.js'
 import { validateJson1 } from '../json.js'
+import type { CapturedPackage } from '../package/capture.js'
 import { EVALUATOR_HINTS } from '../project/evaluator-diagnostics.js'
 import type { NativeAcpClient } from '../project/grants.js'
 import {
   buildPrivateActivationRequests,
+  type PrivateActivationRequest,
   resolveRetainedPackageProjectObservation,
 } from '../project/package-resolution.js'
-import { retainOpenedPackageProject } from '../project/retained-project.js'
+import { withRetainedOpenedPackageProject } from '../project/retained-project.js'
 import { ACP_SETUP_HINTS } from './acp-setup-diagnostics.js'
 import { createPrivateActivationCandidateV5 } from './activation-admission.js'
 import {
@@ -27,14 +29,17 @@ import {
   loadPrivateRootRunForCoordinator,
   publishPrivateActivationReviewPlan,
   readPrivateAdmittedExecutionReuse,
+  readPrivateAdmittedNpmPreparation,
   PRIVATE_PACKAGE_STORE_DIRECTORY as STORE_DIRECTORY,
 } from './activation-admission-store.js'
 import {
   createPrivateActivationPlanningObservation,
   privateActivationTargetKey,
 } from './activation-planning.js'
+import { privateBunReviewPlanner } from './bun-direct-run.js'
 import {
   type PrivateBunExecutionArtifact,
+  type PrivateBunExecutionLayout,
   privateBunExecutionArtifact,
 } from './bun-execution-layout.js'
 import { PrivateBunManifestError } from './bun-native-lock-policy.js'
@@ -47,14 +52,10 @@ import {
   type PrivateBunPreparationBudget,
 } from './bun-native-preparation-budget.js'
 import {
-  inspectPrivateBunPackageInput,
-  requirePrivateBunResolutionPermission,
+  inspectPrivateBunPreparationInput,
+  type PrivateBunPackageInput,
 } from './bun-package-input.js'
-import {
-  assemblePrivateBunExecution,
-  capturePrivateBunDependencies,
-  privateBunPreparationInputs,
-} from './bun-preparation-evidence.js'
+import { reviewPrivateBunPreparation } from './bun-review-preparation.js'
 import { capturePrivateBunWorkspace, type PrivateBunWorkspace } from './bun-workspace-capture.js'
 import { prepareContractGeneration } from './contract-generation.js'
 import { captureDependencyFlows } from './dependency-flows.js'
@@ -70,20 +71,19 @@ import {
   openPrivateFile as open,
   privateChildLocation,
 } from './descriptor-files.js'
-import { type PrivateDirectRunRecipe, planPrivateDirectRun } from './direct-run.js'
+import type { PrivateDirectRunRecipe } from './direct-run.js'
 import type { PrivateExecutionBackend } from './execution-backend.js'
 import type { PrivateFileRecovery } from './file-command.js'
 import { checkFlowImportBoundary } from './flow-import-boundary.js'
 import type { PrivateHttpGrants } from './http-grants.js'
 import { privateDomainDigest } from './identity.js'
-import type { PrivateInstalledBunSupport } from './installed-bun-support.js'
 import {
-  captureStoredPackage,
-  type PackageArtifactRef,
-  publishCapturedPackage,
-} from './package-artifact-store.js'
+  type PrivateInstalledBunSupport,
+  revalidatePrivateInstalledBunSupport,
+} from './installed-bun-support.js'
+import { type PackageArtifactRef, publishCapturedPackage } from './package-artifact-store.js'
 import type { PrivateAcpResources } from './private-acp-resources.js'
-import { privateProfileInstant, privateProfileSpan } from './private-profile.js'
+import { privateProfileSpan } from './private-profile.js'
 import { normalizePrivateRetainedProjectEvaluation } from './project-evaluation-retention.js'
 import { reviewPrivateProjectEvaluation } from './project-evaluation-review.js'
 import { privateProjectFeatureFailures } from './project-feature-qualification.js'
@@ -447,8 +447,68 @@ function createSession(
         const createdBudget = createPrivateBunPreparationBudget(planningCancellation.signal)
         preparationBudget = createdBudget
         const executions = new Map<string, PrivateBunExecutionArtifact>()
+        let npmPreparation: Awaited<ReturnType<typeof reviewPrivateBunPreparation>> | undefined
+        let supportDigest: Promise<string> | undefined
         const budget = createdBudget
-        const aggregate = await retainOpenedPackageProject(
+
+        async function reviewPreparation(input: {
+          source: CapturedPackage
+          workspace: PrivateBunWorkspace | undefined
+          classification: Exclude<PrivateBunPackageInput, { state: 'direct' }>
+          previous: PrivateBunExecutionArtifact | undefined
+          path: string
+          label: string
+          validate?: (captured: CapturedPackage, layout: PrivateBunExecutionLayout) => Promise<void>
+        }) {
+          const policy = dependencyPolicy!
+          const allowResolutionNetwork = host.allowResolutionNetwork === true
+          const workspace = input.workspace === undefined ? {} : { workspace: input.workspace }
+          supportDigest ??= Promise.all([
+            host.backend.inspectSupport(),
+            revalidatePrivateInstalledBunSupport(host.installedBunSupport),
+          ]).then(([{ digest }]) =>
+            privateDomainDigest('JIG-Bun-Preparation-Support/1', {
+              installation: host.installedBunSupport.digest,
+              mechanism: digest,
+            }),
+          )
+          const reviewed = await reviewPrivateBunPreparation({
+            ...input,
+            ...workspace,
+            supportDigest: await supportDigest,
+            store: packageStoreRoot,
+            limits: policy.outputLimits,
+            maxPreparations: policy.limits.maxPreparations,
+            budget,
+            allowResolutionNetwork,
+            beforePrepare(unlocked) {
+              if (unlocked) host.onResolution?.(input.path)
+              host.onStage?.(`Preparing dependencies for ${input.label}`)
+            },
+            prepare: () =>
+              preparePrivateBunPackage({
+                captured: input.source,
+                ...workspace,
+                httpsProxy: host.dependencyHttpsProxy,
+                dependencyLimits: policy.outputLimits,
+                installedSupport: host.installedBunSupport,
+                backend: host.backend,
+                projectRoot: owner.root.requestedPath,
+                coordinator: owner.coordinator,
+                deadlineUnixMs: budget.deadlineUnixMs,
+                signal: budget.signal,
+                allowResolutionNetwork,
+              }),
+          })
+          try {
+            if (!reviewed.fresh) host.onStage?.(`Reusing approved dependencies for ${input.label}`)
+          } catch (error) {
+            await reviewed.captured.dispose()
+            throw error
+          }
+          return reviewed
+        }
+        const { candidate, recipes } = await withRetainedOpenedPackageProject(
           {
             projectRoot: owner.root,
             storeRoot: packageStoreRoot,
@@ -507,30 +567,22 @@ function createSession(
                 signal: budget.signal,
                 ...(sourceRoots === undefined ? {} : { sourceRoots }),
                 prepare: async (captured, workspace) => {
-                  budget.reserve(
-                    captured.digest,
-                    'package.json',
-                    dependencyPolicy!.limits.maxPreparations,
-                  )
-                  const unlocked = !captured.files.some((file) => file.path === 'bun.lock')
-                  if (unlocked && host.allowResolutionNetwork === true)
-                    host.onResolution?.('package.json')
                   try {
-                    return await privateProfileSpan('dependency-preparation', () =>
-                      preparePrivateBunPackage({
-                        captured,
-                        httpsProxy: host.dependencyHttpsProxy,
-                        dependencyLimits: dependencyPolicy!.outputLimits,
-                        ...(workspace === undefined ? {} : { workspace }),
-                        installedSupport: host.installedBunSupport,
-                        backend: host.backend,
-                        projectRoot: owner.root.requestedPath,
-                        coordinator: owner.coordinator,
-                        deadlineUnixMs: budget.deadlineUnixMs,
-                        signal: budget.signal,
-                        allowResolutionNetwork: host.allowResolutionNetwork === true,
-                      }),
+                    const classification = await inspectPrivateBunPreparationInput(
+                      captured,
+                      workspace !== undefined,
                     )
+                    if (classification.state === 'direct')
+                      throw new TypeError('selected npm Flow requires dependency preparation')
+                    npmPreparation = await reviewPreparation({
+                      source: captured,
+                      workspace,
+                      classification,
+                      previous: readPrivateAdmittedNpmPreparation(planningBase),
+                      path: 'package.json',
+                      label: 'project dependency selectors',
+                    })
+                    return npmPreparation
                   } catch (error) {
                     throw scopePrivatePackagePlanningError(
                       error,
@@ -541,14 +593,19 @@ function createSession(
                   }
                 },
                 retain: async (selector, source, prepared) => {
-                  budget.retain(
-                    prepared.captured,
-                    Buffer.byteLength(JSON.stringify(prepared.layout)),
-                  )
-                  const artifact = await publishCapturedPackage(packageStoreRoot, prepared.captured)
+                  const shared = npmPreparation!
+                  if (shared.fresh)
+                    budget.retain(
+                      prepared.captured,
+                      Buffer.byteLength(JSON.stringify(prepared.layout)),
+                    )
                   executions.set(
                     `${selector}:${source.digest}`,
-                    privateBunExecutionArtifact(artifact, prepared.layout),
+                    privateBunExecutionArtifact(
+                      shared.execution.package,
+                      prepared.layout,
+                      shared.execution.preparation,
+                    ),
                   )
                 },
               }),
@@ -564,91 +621,139 @@ function createSession(
               installedSupport: host.installedBunSupport,
             },
           },
-          planningCancellation.signal,
-        )
-        planningCancellation.signal.throwIfAborted()
-        const requests = buildPrivateActivationRequests(aggregate.linked)
-        if (requests.length === 0) {
-          throw new ProjectAdministrationError(
-            'INVALID_CANDIDATE',
-            'project has no exact Run target',
-          )
-        }
-        const recipes: PrivateDirectRunRecipe[] = []
-        const featureFailures = privateProjectFeatureFailures(aggregate.linked)
-        const resourceFailures = await qualifyPrivateProjectAcpResources({
-          requests,
-          resources: host.acpResources,
-          installedSupport: host.installedBunSupport,
-          featureFailures,
-          signal: budget.signal,
-          declarationFor: (request) => {
-            const id = request.target.kind === 'binding' ? request.target.id : undefined
-            return id === undefined
-              ? `${request.packagePath}/${request.entrypoint.path}`
-              : aggregate.bindings.find((binding) => binding.id === id)!.sourcePath
-          },
-        })
-        if (host.onAgentReadiness) {
-          const missing = [...resourceFailures.values()].flatMap(({ cause }) =>
-            cause.kind === 'acp' && cause.diagnostic.endsWith('_EXECUTABLE') ? [cause.client] : [],
-          )
-          const alternatives =
-            missing.length === 0 ? [] : ((await host.detectAgentAlternatives?.(missing)) ?? [])
-          budget.signal.throwIfAborted()
-          host.onAgentReadiness(
-            await privateAgentReadinessReport({
-              aggregate,
-              requests,
-              failures: resourceFailures,
-              featureFailures,
-              alternatives,
-            }),
-          )
-        }
-        for (const request of requests) {
-          const packageLabel = JSON.stringify(request.packagePath).replace(
-            /[\u007f-\uffff]/g,
-            (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
-          )
-          budget.signal.throwIfAborted()
-          if (
-            featureFailures.has(privateActivationTargetKey(request.target)) ||
-            resourceFailures.has(privateActivationTargetKey(request.target))
-          )
-            continue
-          if (request.mode !== 'run') {
-            throw new ProjectAdministrationError(
-              'UNAVAILABLE',
-              'project target requires a host execution mode which is not available',
+          async (aggregate, localFlows) => {
+            planningCancellation.signal.throwIfAborted()
+            const localSources = new Map(
+              localFlows.map(({ provenance, captured }) => [provenance.projectPath, captured]),
             )
-          }
-          try {
-            const executionKey = `${request.packagePath}:${request.package.digest}`
-            let execution = executions.get(executionKey)
-            // Markdown is an interpreter input, not a Bun dependency project. A
-            // package.json resource cannot trigger installation or workspace capture.
-            if (execution === undefined && request.entrypoint.suffix === 'md') {
-              execution = privateBunExecutionArtifact(request.package)
-              executions.set(executionKey, execution)
+            const requests = buildPrivateActivationRequests(aggregate.linked)
+            if (requests.length === 0) {
+              throw new ProjectAdministrationError(
+                'INVALID_CANDIDATE',
+                'project has no exact Run target',
+              )
             }
-            if (execution === undefined) {
-              const source = await captureStoredPackage(packageStoreRoot, request.package)
-              try {
-                host.onStage?.(`Capturing dependency inputs for ${packageLabel}`)
-                const workspace = await privateProfileSpan('dependency-workspace-capture', () =>
-                  capturePrivateBunWorkspace({
-                    projectRoot: owner.root,
-                    packagePath: request.packagePath,
-                    captured: source,
-                    signal: budget.signal,
-                    ...(sourceRoots === undefined ? {} : { sourceRoots }),
-                  }),
+            const ready: {
+              request: PrivateActivationRequest
+              execution: PrivateBunExecutionArtifact
+            }[] = []
+            const declarations = new Map(
+              aggregate.bindings.map((binding) => [binding.id, binding.sourcePath]),
+            )
+            const featureFailures = privateProjectFeatureFailures(aggregate.linked)
+            const resourceFailures = await qualifyPrivateProjectAcpResources({
+              requests,
+              resources: host.acpResources,
+              installedSupport: host.installedBunSupport,
+              featureFailures,
+              signal: budget.signal,
+              declarationFor: (request) => {
+                const id = request.target.kind === 'binding' ? request.target.id : undefined
+                return id === undefined
+                  ? `${request.packagePath}/${request.entrypoint.path}`
+                  : declarations.get(id)!
+              },
+            })
+            if (host.onAgentReadiness) {
+              const missing = [...resourceFailures.values()].flatMap(({ cause }) =>
+                cause.kind === 'acp' && cause.diagnostic.endsWith('_EXECUTABLE')
+                  ? [cause.client]
+                  : [],
+              )
+              const alternatives =
+                missing.length === 0 ? [] : ((await host.detectAgentAlternatives?.(missing)) ?? [])
+              budget.signal.throwIfAborted()
+              host.onAgentReadiness(
+                await privateAgentReadinessReport({
+                  aggregate,
+                  requests,
+                  failures: resourceFailures,
+                  featureFailures,
+                  alternatives,
+                }),
+              )
+            }
+            for (const request of requests) {
+              const packageLabel = JSON.stringify(request.packagePath).replace(
+                /[\u007f-\uffff]/g,
+                (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
+              )
+              budget.signal.throwIfAborted()
+              if (
+                featureFailures.has(privateActivationTargetKey(request.target)) ||
+                resourceFailures.has(privateActivationTargetKey(request.target))
+              )
+                continue
+              if (request.mode !== 'run') {
+                throw new ProjectAdministrationError(
+                  'UNAVAILABLE',
+                  'project target requires a host execution mode which is not available',
                 )
-                if (workspace !== undefined) {
+              }
+              try {
+                const executionKey = `${request.packagePath}:${request.package.digest}`
+                let execution = executions.get(executionKey)
+                // Markdown is an interpreter input, not a Bun dependency project. A
+                // package.json resource cannot trigger installation or workspace capture.
+                if (execution === undefined && request.entrypoint.suffix === 'md') {
+                  execution = privateBunExecutionArtifact(request.package)
+                  executions.set(executionKey, execution)
+                }
+                if (execution === undefined) {
+                  const source = localSources.get(request.packagePath)
+                  if (source?.digest !== request.package.digest)
+                    throw new Error(
+                      'planned target does not match the freshly captured local source',
+                    )
+
+                  host.onStage?.(`Capturing dependency inputs for ${packageLabel}`)
+                  const workspace = await privateProfileSpan('dependency-workspace-capture', () =>
+                    capturePrivateBunWorkspace({
+                      projectRoot: owner.root,
+                      packagePath: request.packagePath,
+                      captured: source,
+                      signal: budget.signal,
+                      ...(sourceRoots === undefined ? {} : { sourceRoots }),
+                    }),
+                  )
                   try {
-                    execution = await prepareExecution(workspace.captured, workspace)
+                    const captured = workspace?.captured ?? source
+                    const classification = await inspectPrivateBunPreparationInput(
+                      captured,
+                      workspace !== undefined,
+                    )
+                    const validate = (captured: CapturedPackage, flowRoot: string) =>
+                      checkFlowImportBoundary(
+                        captured,
+                        request.entrypoint.path,
+                        request.packagePath,
+                        flowRoot,
+                        budget.signal,
+                      )
+                    if (classification.state === 'direct') {
+                      await validate(source, '')
+                      execution = privateBunExecutionArtifact(request.package)
+                    } else {
+                      const reviewed = await reviewPreparation({
+                        source: captured,
+                        workspace,
+                        classification,
+                        previous: readPrivateAdmittedExecutionReuse(
+                          planningBase,
+                          request.packagePath,
+                        ),
+                        path: request.packagePath,
+                        label: packageLabel,
+                        validate: (captured, layout) => validate(captured, layout.flowRoot),
+                      })
+                      try {
+                        execution = reviewed.execution
+                      } finally {
+                        await reviewed.captured.dispose()
+                      }
+                    }
                   } catch (error) {
+                    if (workspace === undefined) throw error
                     throw scopePrivatePackagePlanningError(
                       error,
                       request.packagePath,
@@ -656,218 +761,91 @@ function createSession(
                       workspace.projectRelativeRoot,
                     )
                   } finally {
-                    await workspace.captured.dispose()
+                    await workspace?.captured.dispose()
                   }
-                } else {
-                  const dependencyInput = await inspectPrivateBunPackageInput(source)
-                  if (dependencyInput.state === 'direct') {
-                    await checkFlowImportBoundary(
-                      source,
-                      request.entrypoint.path,
-                      request.packagePath,
-                      '',
-                      budget.signal,
-                    )
-                    execution = privateBunExecutionArtifact(request.package)
-                  } else {
-                    execution = await prepareExecution(source)
-                  }
+                  executions.set(executionKey, execution)
                 }
-
-                async function prepareExecution(
-                  captured: typeof source,
-                  workspace?: PrivateBunWorkspace,
-                ): Promise<PrivateBunExecutionArtifact> {
-                  const inputs = await privateBunPreparationInputs({
-                    captured,
-                    ...(workspace === undefined ? {} : { workspace }),
-                    supportDigest: privateDomainDigest('JIG-Bun-Preparation-Support/1', {
-                      installation: host.installedBunSupport.digest,
-                      mechanism: (await host.backend.inspectSupport()).digest,
-                    }),
-                  })
-                  const admitted = readPrivateAdmittedExecutionReuse({ planningBase, request })
-                  const evidence = admitted?.execution.preparation
-                  if (admitted !== undefined && evidence?.inputDigest === inputs.digest) {
-                    // Reverify both admitted images. Corruption cannot silently trigger installation.
-                    const previous = await captureStoredPackage(
-                      packageStoreRoot,
-                      admitted.execution.package,
-                    )
-                    await previous.dispose()
-                    const dependencies = await captureStoredPackage(
-                      packageStoreRoot,
-                      evidence.package,
-                    )
-                    try {
-                      const assembled = await assemblePrivateBunExecution({
-                        source: captured,
-                        dependencyLimits: dependencyPolicy!.outputLimits,
-                        sourcePaths: inputs.sourcePaths,
-                        dependencies,
-                        layout: admitted.execution.layout,
-                      })
-                      try {
-                        budget.signal.throwIfAborted()
-                        await checkFlowImportBoundary(
-                          assembled,
-                          request.entrypoint.path,
-                          request.packagePath,
-                          admitted.execution.layout.flowRoot,
-                          budget.signal,
-                        )
-                        const execution = privateBunExecutionArtifact(
-                          await publishCapturedPackage(packageStoreRoot, assembled),
-                          admitted.execution.layout,
-                          evidence,
-                        )
-                        privateProfileInstant('dependency-reuse')
-                        host.onStage?.(`Reusing approved dependencies for ${packageLabel}`)
-                        return execution
-                      } finally {
-                        await assembled.dispose()
-                      }
-                    } finally {
-                      await dependencies.dispose()
-                    }
-                  }
-                  const unlocked = !captured.files.some(({ path }) => path === 'bun.lock')
-                  requirePrivateBunResolutionPermission(
-                    unlocked
-                      ? { state: 'unlocked', manifestPath: 'package.json' }
-                      : { state: 'locked', manifestPath: 'package.json', lockPath: 'bun.lock' },
-                    host.allowResolutionNetwork,
-                  )
-                  budget.reserve(
-                    captured.digest,
-                    request.packagePath,
-                    dependencyPolicy!.limits.maxPreparations,
-                  )
-                  if (unlocked) host.onResolution?.(request.packagePath)
-                  host.onStage?.(`Preparing dependencies for ${packageLabel}`)
-                  const prepared = await privateProfileSpan('dependency-preparation', () =>
-                    preparePrivateBunPackage({
-                      captured,
-                      httpsProxy: host.dependencyHttpsProxy,
-                      dependencyLimits: dependencyPolicy!.outputLimits,
-                      ...(workspace === undefined ? {} : { workspace }),
-                      installedSupport: host.installedBunSupport,
-                      backend: host.backend,
-                      projectRoot: owner.root.requestedPath,
-                      coordinator: owner.coordinator,
-                      deadlineUnixMs: budget.deadlineUnixMs,
-                      signal: budget.signal,
-                      allowResolutionNetwork: host.allowResolutionNetwork === true,
-                    }),
-                  )
-                  try {
-                    await checkFlowImportBoundary(
-                      prepared.captured,
-                      request.entrypoint.path,
-                      request.packagePath,
-                      prepared.layout.flowRoot,
-                      budget.signal,
-                    )
-                    budget.retain(
-                      prepared.captured,
-                      Buffer.byteLength(JSON.stringify(prepared.layout)),
-                    )
-                    const dependencies = await capturePrivateBunDependencies(
-                      prepared.captured,
-                      inputs.sourcePaths,
-                    )
-                    try {
-                      return privateBunExecutionArtifact(
-                        await publishCapturedPackage(packageStoreRoot, prepared.captured),
-                        prepared.layout,
-                        {
-                          inputDigest: inputs.digest,
-                          package: await publishCapturedPackage(packageStoreRoot, dependencies),
-                        },
-                      )
-                    } finally {
-                      await dependencies.dispose()
-                    }
-                  } finally {
-                    await prepared.captured.dispose()
-                  }
-                }
-              } finally {
-                await source.dispose()
+                ready.push({ request, execution })
+              } catch (error) {
+                throwTargetError(error, request)
               }
-              executions.set(executionKey, execution)
             }
-            recipes.push(
-              await planPrivateDirectRun({
-                request,
-                execution,
-                installedSupport: host.installedBunSupport,
-                backend: host.backend,
-                httpGrants: host.httpGrants,
-                acpResources: host.acpResources,
-                signal: budget.signal,
+            const recipes: PrivateDirectRunRecipe[] = []
+            const planTarget = privateBunReviewPlanner({
+              installedSupport: host.installedBunSupport,
+              backend: host.backend,
+              httpGrants: host.httpGrants,
+              acpResources: host.acpResources,
+              signal: budget.signal,
+            })
+            for (const { request, execution } of ready) {
+              budget.signal.throwIfAborted()
+              try {
+                recipes.push(await planTarget(request, execution))
+              } catch (error) {
+                throwTargetError(error, request)
+              }
+            }
+            budget.signal.throwIfAborted()
+            host.onStage?.('Checking execution recipes and retaining the review')
+            const recipeObservations = new Map(
+              recipes.map(({ request, observation }) => [request.digest, observation]),
+            )
+            const planning = createPrivateActivationPlanningObservation({
+              policyDigest: privateDomainDigest('JIG-Private-Project-Session-Policy/1', {
+                targetPolicy: 'exact-targets-with-feature-and-resource-qualification',
               }),
+              mechanismDigest:
+                recipes[0]?.mechanismDigest ?? (await host.backend.inspectSupport()).digest,
+              entries: requests.map((request) => {
+                const failure = featureFailures.get(privateActivationTargetKey(request.target))
+                const resourceFailure = resourceFailures.get(
+                  privateActivationTargetKey(request.target),
+                )
+                return {
+                  target: request.target,
+                  requestDigest: request.digest,
+                  disposition:
+                    resourceFailure ??
+                    (failure === undefined
+                      ? {
+                          state: 'planned' as const,
+                          observation: recipeObservations.get(request.digest)!,
+                        }
+                      : {
+                          state: 'unavailable' as const,
+                          code: 'FEATURE_UNAVAILABLE' as const,
+                          evidenceDigests: [failure],
+                        }),
+                }
+              }),
+            })
+            const candidate = createPrivateActivationCandidateV5(
+              aggregate,
+              resolveRetainedPackageProjectObservation(aggregate, planning),
+              recipes,
+              npmPreparation?.execution,
             )
-          } catch (error) {
-            const target = request.target
-            const binding =
-              target.kind === 'binding'
-                ? aggregate.linked.bindings.find(({ id }) => id === target.id)
-                : undefined
-            const scoped = scopePrivatePackagePlanningError(
-              error,
-              request.packagePath,
-              binding?.declarationPath,
-            )
-            if (scoped !== error) throw scoped
-            if (error instanceof TypeError) {
-              throw new ProjectAdministrationError(
-                'UNAVAILABLE',
-                'project target has no available exact execution recipe',
+            budget.signal.throwIfAborted()
+            return { candidate, recipes }
+
+            function throwTargetError(error: unknown, request: PrivateActivationRequest): never {
+              const target = request.target
+              const scoped = scopePrivatePackagePlanningError(
+                error,
+                request.packagePath,
+                target.kind === 'binding' ? declarations.get(target.id) : undefined,
               )
+              if (scoped !== error) throw scoped
+              if (error instanceof TypeError)
+                throw new ProjectAdministrationError(
+                  'UNAVAILABLE',
+                  'project target has no available exact execution recipe',
+                )
+              throw error
             }
-            throw error
-          }
-        }
-        budget.signal.throwIfAborted()
-        host.onStage?.('Checking execution recipes and retaining the review')
-        const mechanismDigests = new Set(recipes.map(({ mechanismDigest }) => mechanismDigest))
-        if (mechanismDigests.size > 1) {
-          throw new Error('planned targets did not resolve through one exact host mechanism')
-        }
-        const planning = createPrivateActivationPlanningObservation({
-          policyDigest: privateDomainDigest('JIG-Private-Project-Session-Policy/1', {
-            targetPolicy: 'exact-targets-with-feature-and-resource-qualification',
-          }),
-          mechanismDigest:
-            recipes[0]?.mechanismDigest ?? (await host.backend.inspectSupport()).digest,
-          entries: requests.map((request) => {
-            const failure = featureFailures.get(privateActivationTargetKey(request.target))
-            const resourceFailure = resourceFailures.get(privateActivationTargetKey(request.target))
-            return {
-              target: request.target,
-              requestDigest: request.digest,
-              disposition:
-                resourceFailure ??
-                (failure === undefined
-                  ? {
-                      state: 'planned' as const,
-                      observation: recipes.find(
-                        (recipe) => recipe.request.digest === request.digest,
-                      )!.observation,
-                    }
-                  : {
-                      state: 'unavailable' as const,
-                      code: 'FEATURE_UNAVAILABLE' as const,
-                      evidenceDigests: [failure],
-                    }),
-            }
-          }),
-        })
-        const candidate = createPrivateActivationCandidateV5(
-          aggregate,
-          resolveRetainedPackageProjectObservation(aggregate, planning),
-          recipes,
+          },
+          planningCancellation.signal,
         )
         budget.signal.throwIfAborted()
         let review: PrivateProjectPlanReview | undefined
@@ -1230,12 +1208,18 @@ export function projectError(
         isUnavailableDiagnosticCode(error.code)
       ) {
         try {
-          return new ProjectAdministrationError('UNAVAILABLE', `${operation} is unavailable`, {
-            code: error.code,
-            path: error.path,
-            ...(error.pointer === undefined ? {} : { pointer: error.pointer }),
-            ...(error.lockPath === undefined ? {} : { lockPath: error.lockPath }),
-          })
+          return new ProjectAdministrationError(
+            'UNAVAILABLE',
+            error.code === 'PACKAGE_BUN_APPROVED_PREPARATION_DAMAGED'
+              ? 'Restore the missing or damaged preparation from the approved project state, then review again.'
+              : `${operation} is unavailable`,
+            {
+              code: error.code,
+              path: error.path,
+              ...(error.pointer === undefined ? {} : { pointer: error.pointer }),
+              ...(error.lockPath === undefined ? {} : { lockPath: error.lockPath }),
+            },
+          )
         } catch {
           // An invalid or protected location remains a closed unavailability.
         }
@@ -1324,6 +1308,7 @@ function isUnavailableDiagnosticCode(code: string): boolean {
     code === 'PACKAGE_BUN_RESOLUTION_VERSION_UNAVAILABLE' ||
     code === 'PACKAGE_BUN_RESOLVED_SOURCE_UNSUPPORTED' ||
     code === 'PACKAGE_BUN_PREPARATION_FAILED' ||
+    code === 'PACKAGE_BUN_APPROVED_PREPARATION_DAMAGED' ||
     code === 'PACKAGE_BUN_PROXY_INVALID' ||
     code === 'PACKAGE_BUN_SOURCE_ROOT_UNREADABLE' ||
     code === 'PACKAGE_BUN_SOURCE_ROOT_UNAVAILABLE' ||

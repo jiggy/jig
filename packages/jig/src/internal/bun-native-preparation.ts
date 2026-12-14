@@ -30,7 +30,7 @@ import {
   privateBunPreparationLimits,
 } from './bun-native-preparation-protocol.js'
 import {
-  inspectPrivateBunPackageInput,
+  inspectPrivateBunPreparationInput,
   requirePrivateBunResolutionPermission,
 } from './bun-package-input.js'
 import { requirePrivateBunPreparationLimits } from './bun-preparation-output.js'
@@ -165,16 +165,10 @@ export async function preparePrivateBunPackage(input: {
       ),
     )
   }
-  const classification =
-    input.workspace === undefined
-      ? await inspectPrivateBunPackageInput(input.captured)
-      : input.captured.files.some(({ path }) => path === 'bun.lock')
-        ? {
-            state: 'locked' as const,
-            manifestPath: 'package.json' as const,
-            lockPath: 'bun.lock' as const,
-          }
-        : { state: 'unlocked' as const, manifestPath: 'package.json' as const }
+  const classification = await inspectPrivateBunPreparationInput(
+    input.captured,
+    input.workspace !== undefined,
+  )
   if (classification.state === 'direct') {
     throw new TypeError('Bun dependency preparation requires runtime dependencies or a lock')
   }

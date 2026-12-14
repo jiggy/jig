@@ -177,6 +177,13 @@ export function renderPrivateProjectPlanReview(
       for (const line of renderBindingSplitOmissions(bindingSplits)) summary.write(`${line}\n`)
       summary.write('\n')
     }
+    if (
+      !samePolicy(
+        review.baseCandidate?.candidate.npmPreparation,
+        review.candidate?.candidate.npmPreparation,
+      )
+    )
+      summary.write('The preparation for selected npm dependencies changed.\n\n')
     writeChanges(
       summary,
       'Packages (source / dependency identity and invocation requirements)',
