@@ -190,6 +190,18 @@ Version metadata is checked before evaluation and reverified before capture comp
   `configured-binding-splits.ts` shares bounded caller and selector context between check and review.
   The review context supplements the signed policy diff and establishes configured selections only.
 
+- `review-source-diff.ts` compares the base and proposed retained source artifacts.
+  Keep terminal excerpts bounded and escaped. Mark omitted bytes and files.
+  Keep prepared dependencies and operator credentials outside the source presentation.
+
+- `reviewed-project-source.ts` compares working inputs to the retained candidate
+  for interactive Run. Reuse scoped membership, descriptor capture and workspace
+  selection. Package metadata is a fast path. Hash changed or required source bytes.
+  Do not evaluate declarations or prepare dependencies during this check.
+
+  Check again within interactive apply before recording approval. Pin the resulting
+  admission through ordinary invocation selection, preparation and submission.
+
 - Installed Bun authentication, rootless acquisition, delegation, containment,
   supervision, and execution. Missing or invalid installed release files produce
   closed repair evidence. Supported-host failures remain distinct.

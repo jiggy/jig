@@ -13,7 +13,7 @@ import {
   type PrivateRetainedProjectEvaluation,
 } from '../internal/project-evaluation-retention.js'
 import type { JsonValue } from '../json.js'
-import type { CapturedPackage } from '../package/capture.js'
+import { type CapturedPackage, capturedPackageSourceFingerprint } from '../package/capture.js'
 import {
   type PrivateAgentSourceLocation,
   privateAgentSourceLocations,
@@ -96,6 +96,7 @@ export interface PrivateRetainedPackageProject {
   readonly declarationArtifact: RetainedAuthorClosure
   readonly project: EvaluatedAuthorDeclaration<JigDefinition>
   readonly flowSource: readonly (FlowDiscoveryObservation | FlowExactObservation)[]
+  readonly flowFingerprints: Readonly<Record<string, string>>
   readonly bindingSource: readonly DeclarationSourceObservation[]
   readonly grantSource: readonly DeclarationSourceObservation[]
   readonly grants: Readonly<Record<string, GrantPolicy>>
@@ -313,7 +314,11 @@ export async function withRetainedOpenedPackageProject<T>(
       ...(await retainFlowSourcePackages(options.storeRoot, flowSource)),
       ...(dependencies ? await retainFlowSourcePackages(options.storeRoot, dependencies) : []),
     ]
-    const declarationArtifact = await retainAuthorClosure(options.storeRoot, closure)
+    const declarationArtifact = await retainAuthorClosure(
+      options.storeRoot,
+      closure,
+      grantSource.contents,
+    )
     await bindingSource.verify()
     await grantSource.verify()
     await root.verify()
@@ -411,6 +416,14 @@ export async function withRetainedOpenedPackageProject<T>(
       declarationArtifact,
       project,
       flowSource: [...flowSource.observations, ...(dependencies?.observations ?? [])],
+      flowFingerprints: Object.freeze(
+        Object.fromEntries(
+          flowSource.members.map(({ provenance, captured }) => [
+            provenance.projectPath,
+            capturedPackageSourceFingerprint(captured),
+          ]),
+        ),
+      ),
       bindingSource: bindingSource.observations,
       grantSource: grantSource.observations,
       grants: grantSource.grants,

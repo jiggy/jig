@@ -102,12 +102,11 @@ Review resolves the relation and retains it with the accepted revision.
 ## 3. Review and run
 
 ```sh
-jig review --allow-resolution-network
 jig run binding:welcome-group --input '["Ada","Grace"]'
 ```
 
 Inspect both methods and their selected route before approval.
-The resolution flag permits dependency preparation, with the [same network conditions](./dependencies.md#fresh-resolution-and-network-access) as before.
+Jig asks if it needs permission for [fresh dependency resolution](./dependencies.md#fresh-resolution-and-network-access).
 Run selects `binding:welcome-group` because this Binding owns the explicit child route.
 Running `flow:flows/welcome-group` does not borrow that route.
 
@@ -151,14 +150,13 @@ It gives each shift to the available cook with the fewest assignments so far.
 ```sh
 jig init kitchen --starter kitchen-shifts
 cd kitchen
-jig review --allow-resolution-network
+jig run binding:kitchen --input @tests/fixtures/weekend.json
 ```
 
 Use a [supported host](../start/index.md#supported-host) and approve the revision at the prompt.
-The flag permits [dependency resolution](./dependencies.md#fresh-resolution-and-network-access) before approval.
+Then run the shorter roster and the automated checks.
 
 ```sh
-jig run binding:kitchen --input @tests/fixtures/weekend.json
 jig run binding:kitchen --input @tests/fixtures/short-staffed.json
 bun test
 ```

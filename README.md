@@ -44,17 +44,16 @@ Install the developer alpha on a [supported Linux or Mac host](./docs/jig/start/
 npm install --global @jigging/jig@alpha
 jig init hello-jig
 cd hello-jig
-jig review --allow-resolution-network
 jig run flow:flows/hello --input '"Ada"'
 ```
 
-Read the source and policy during review, then approve the exact revision before running it.
-The network flag permits dependency preparation. It gives the Flow no runtime network access.
+On the first run, Jig asks before fresh dependency resolution.
+Inspect the source changes and approve the exact revision to run it.
 Expect `status: "succeeded"`, `outcome: "done"`, and `output.message: "Hello, Ada!"`.
 
 Follow [your first Flow](./docs/jig/start/index.md) to change that result and handle a failed run.
 Then [call it from your application](./docs/jig/start/application.md), [add an Agent](./docs/jig/build/agents.md), and [compose methods](./docs/jig/build/compose.md).
-Later source or policy changes need another review.
+The next interactive run offers review when source or policy changes.
 
 For Agent-assisted development, install the [FLOW and Jig authoring skills](./docs/jig/for-agents.md#install-authoring-skills) in your project.
 They teach portable Flow design and Jig's project workflow.

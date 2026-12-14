@@ -626,6 +626,12 @@ test('strict retained Candidate and Plan reopen exact refusal causes and reject 
       captureDigest,
       planningObservationDigest,
     }),
+    mechanismDigest: digest('mechanism'),
+    source: {},
+    usedAgentPreference: false,
+    flowFingerprints: Object.fromEntries(
+      Object.keys(lock.packages).map((path) => [path, digest(path)]),
+    ),
     lockDigest: privateProjectLocalLockDigest(lock),
     declarationArtifact: {
       kind: 'author-closure/1',

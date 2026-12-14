@@ -42,6 +42,7 @@ export function renderPrivateProjectPlanReview(
   maximumBytes = MAX_REVIEW_BYTES,
   recipes: readonly PrivateDirectRunRecipe[] = [],
   agentPreference?: NativeAcpClient,
+  sourceDiff?: { readonly text: string; readonly details: string },
 ): PrivateProjectPlanReview {
   if (!Number.isSafeInteger(maximumBytes) || maximumBytes < 1 || maximumBytes > MAX_REVIEW_BYTES) {
     throw new TypeError('project plan review byte limit is invalid')
@@ -80,6 +81,24 @@ export function renderPrivateProjectPlanReview(
       summary.write(
         `Unpinned ACP slots use ${agentPreference} from ${PRIVATE_AGENT_PREFERENCE_ENV}. Unset it to clear the preference for future reviews.\n\n`,
       )
+    if (sourceDiff !== undefined)
+      summary.write(includeUnchanged ? sourceDiff.details : sourceDiff.text)
+    if (!includeUnchanged && sourceDiff !== undefined) {
+      const { added, changed, removed } = changes.targets
+      const affected = [
+        ...added.map((key) => ['+', key] as const),
+        ...changed.map((key) => ['~', key] as const),
+        ...removed.map((key) => ['-', key] as const),
+      ]
+      if (affected.length > 0) {
+        summary.write('Affected targets\n')
+        for (const [sign, key] of affected.slice(0, 12)) {
+          summary.write(`  ${sign} ${asciiJsonString(key.slice(0, 192))}\n`)
+        }
+        if (affected.length > 12) summary.write(`  ${affected.length - 12} more targets below.\n`)
+        summary.write('\n')
+      }
+    }
     if (grants.length !== 0) {
       summary.write('Resource delegation changes (recipient, exact policy):\n')
       writePolicy(summary, grants, 1)

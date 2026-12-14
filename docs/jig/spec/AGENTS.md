@@ -127,6 +127,10 @@ execution evidence.
   setup diagnostics and approval presentation. Consult the operator preference
   only for a selected unpinned slot without an explicit review choice.
 
+  Interactive Run uses the same planner after its read-only freshness check.
+  Specify scoped source and host evidence, retained source diffs, separate
+  consent, exact approval pinning and no launch on refusal.
+
 - CLI syntax themes and shell selection belong in `cli-experience.md`. Keep
   heading emphasis at least as strong as subordinate details, including expanded
   unavailable-client setup instructions. Keep token styling separate from exact

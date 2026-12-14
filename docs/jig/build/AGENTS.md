@@ -17,9 +17,10 @@ It teaches how to check committed type declarations against fresh generator outp
 `design.md` also teaches the scoped slot specialization, literal membership, and source review.
 Authored behavioral maps remain distinct from host-computed configured topology.
 `compose.md` teaches the kitchen shifts starter's application-owned route tests
-through ordinary installed Runs. Keep explicit project review, separate execution and domain
-assertions, and complete inline child-call evidence in the runnable example. Its application
-recipe keeps caller wiring in the authored source and selects local peers at the
+through ordinary installed Runs. Teach interactive approval before automated tests.
+Keep separate execution and domain assertions and complete inline child-call evidence.
+
+The application recipe keeps caller wiring in the authored source and selects local peers at the
 external boundaries of an isolated test project.
 
 Its focused checks verify delivered files and exact retained calls on changed

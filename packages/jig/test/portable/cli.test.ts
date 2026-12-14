@@ -370,8 +370,8 @@ test('installed greeting and Agent initialization create ordinary editable files
       expect(readme).toContain('The `--agent` option applies to unpinned grants.')
     } else {
       const readme = await readFile(join(project, 'README.md'), 'utf8')
-      expect(readme).toContain('jig check')
-      expect(readme).toContain('jig review --allow-resolution-network')
+      expect(readme).not.toContain('jig review --allow-resolution-network')
+      expect(readme).toContain('Jig asks before making fresh dependency-resolution requests.')
       expect(readme).toContain(`jig run flow:flows/hello --input '"Ada"'`)
       expect(readme).toContain('bun test')
     }

@@ -22,9 +22,8 @@ Use the project's usual Jig command if it has a local launcher.
 > path. Find the caller, its slot, and the routes to preserve. Give a caller
 > its own Binding when it needs a different collaborator.
 >
-> Check configuration changes with `jig check` before review. Use
-> `jig check --diff` when a prior approval exists. After authorized review,
-> replay the changed and preserved routes with the same fixture. When routing
+> Use `jig check --diff` to inspect routing changes without requesting approval.
+> After authorized review, exercise the changed and preserved routes with the same fixture. When routing
 > matters, verify the exact caller, slot, and target in the Run evidence.
 
 For application test recipes, see the [composition testing guide](build/compose.md#test-callers-in-your-application).

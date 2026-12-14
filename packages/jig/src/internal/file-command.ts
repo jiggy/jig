@@ -134,7 +134,10 @@ function marker(): Marker | undefined {
 }
 const address = (marker: Marker) =>
   marker.platform === 'linux' ? `\0${marker.socket}` : marker.socket
-export function privateNeedsFileOwner(arguments_: readonly string[]): boolean {
+export function privateNeedsFileOwner(
+  arguments_: readonly string[],
+  reviewBeforeRun = false,
+): boolean {
   const exportsRetained =
     arguments_.length === 3 &&
     arguments_[0] === 'attempt' &&
@@ -143,7 +146,7 @@ export function privateNeedsFileOwner(arguments_: readonly string[]): boolean {
   return (
     (exportsRetained ||
       parseRunExport(arguments_) !== undefined ||
-      (arguments_[0] === 'run' && arguments_.includes('--out'))) &&
+      (arguments_[0] === 'run' && (reviewBeforeRun || arguments_.includes('--out')))) &&
     marker() === undefined
   )
 }

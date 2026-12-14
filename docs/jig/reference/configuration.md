@@ -46,7 +46,8 @@ entrypoint: "binding:factory --input @batch.json --attach source=fixtures --time
 ```
 
 A target alone, such as `entrypoint: "binding:factory"`, is also valid.
-After approval through `jig review`, run the application with `jig run`.
+Use interactive `jig run` to review and run the application.
+For automated invocations, record approval separately with `jig review`.
 Supply options to replace its defaults:
 
 ```sh
@@ -56,8 +57,8 @@ jig run --input @another-batch.json --out another-result
 An explicit target, such as `jig run binding:agent`, uses none of the entrypoint defaults.
 
 Without an entrypoint, terminals offer a numbered chooser of ready approved
-targets. Press Enter to cancel. Scripts must supply an exact target. Both paths
-run the approved revision, not unreviewed edits.
+targets. Press Enter to cancel. Scripts must supply an exact target.
+Both paths run an exact approved revision.
 
 Paths in the declaration are project-relative. Input files and source trees are
 captured afresh for each invocation. Changing a job file does not require a new

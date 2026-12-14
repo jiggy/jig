@@ -262,7 +262,7 @@ remain supported and are not rewritten by a review default.
   shared CLI validation. `project/entrypoint.ts` owns bounded shell-free
   tokenization, project-relative defaults and explicit-option overrides. Omitted
   `--out` for an approved writable target selects one fresh OS-temporary packet
-  destination before owner/delegation reexecution. Result-only omission stays
+  destination from the same approval as the target. Result-only omission stays
   stdout-only. Use the read-only retained inventory and admission digest from
   the same snapshot, never source evaluation or example heuristics.
 
@@ -275,8 +275,8 @@ remain supported and are not rewritten by a review default.
   browser observation snapshots.
 
   Explicit targets bypass defaults. Capture job files per Run. Binding resources
-  stay pinned. Resolve before delivery/delegation and carry the selected
-  admission through reexecution to the submission compare-and-set. Operator
+  stay pinned. Interactive review can run inside the ordinary file owner.
+  Carry the selected admission through the submission compare-and-set. Operator
   verification and presentation options cannot be supplied by project defaults.
 
 - Project `defaultProviders` maps contract IDs to exact Flow or Binding targets.

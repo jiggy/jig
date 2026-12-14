@@ -20,15 +20,14 @@ cd examples/contact-import
 ## Run the first preview
 
 Inspect `jig.ts`, `bindings/code.ts`, and the selected Flows before approval.
-Then review and run:
+Run from the project directory:
 
 ```sh
-jig review --allow-resolution-network
 jig run
 ```
 
-The CSV parser is an ordinary declared dependency. The resolution flag permits
-fresh dependency resolution during this review. Inspect and approve the result.
+The CSV parser is an ordinary declared dependency.
+Jig asks before fresh dependency resolution. Inspect and approve the proposed revision.
 The reviewed entrypoint supplies the fixture, read attachment and one-minute deadline.
 
 This target declares a preview artifact, so Jig chooses a fresh packet in
@@ -68,7 +67,7 @@ export default defineJig({
 Review this change before invoking `binding:agent` or `binding:mixed`:
 
 ```sh
-jig review --allow-resolution-network
+jig run
 ```
 
 Review checks the selected client after you enable the Agent routes.

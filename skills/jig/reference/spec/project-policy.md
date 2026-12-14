@@ -270,12 +270,11 @@ same source and integrity policy to either format. Supplied bytes remain
 unchanged; Jig never converts a lock. Other formats are unavailable with
 `PACKAGE_BUN_LOCK_VERSION_UNSUPPORTED`.
 
-For a package with runtime dependencies but no authored lock, the operator may
-pass `jig review --allow-resolution-network`. Without it, planning returns
-`PACKAGE_BUN_RESOLUTION_PERMISSION_REQUIRED` at the affected manifest before
-resolving that package. `--yes` grants final revision admission, not resolution networking or new resource delegations.
-The flag is local to the current review, not a project value, portable lock
-field, or retained permission. It grants no Run authority by itself.
+Interactive `jig run` asks the operator before fresh resolution for missing dependency locks.
+Standalone review uses `jig review --allow-resolution-network` for the same permission.
+Without that permission, planning returns `PACKAGE_BUN_RESOLUTION_PERMISSION_REQUIRED` at the affected manifest.
+Resolution permission applies only to the current review.
+It grants no Run authority. `--yes` alone only permits final revision admission.
 
 Before each new resolution, the CLI displays the escaped package path and
 warns that Bun may contact dependency-selected public, private-network, or
@@ -967,10 +966,14 @@ ordinary targets.
 Approval behavior is identical in both views. `--details` is display policy,
 not another admission operation.
 
-The review is not a source-file diff; authors inspect editable source with
-their editor or version-control tools before approval. Its text is bounded and
-escapes project-controlled Unicode so terminal control characters cannot
-alter the consent display.
+The review shows a bounded diff of authored bytes from the two retained captures.
+Details expand the same source diff and policy. Binary and over-limit content has bounded identity evidence where available.
+Review escapes project-controlled Unicode so terminal controls cannot alter the consent display.
+
+Interactive Run checks reviewed source selections, dependency inputs, the lock, and relevant execution evidence before planning.
+This check uses captured source scopes and the approved target graph.
+It neither evaluates declarations nor prepares dependencies.
+On a mismatch or first use, the ordinary planner produces one complete generation for review.
 
 The target change summary describes affected admitted execution targets. A
 target may therefore be marked changed because its selected package identity
@@ -1055,11 +1058,10 @@ The authoring `defaultProviders` map is not a runtime lock field. Exact interfac
 matching, direct-target eligibility and the full bounded graph are validated
 with the retained packages, not inferred from lock shape alone.
 
-Entrypoint file arguments are project-relative invocation defaults. Their current
-bytes are captured for each Run; they are not review-pinned Binding resources.
-The CLI resolves the approved defaults before host acquisition and reexecution,
-and refuses submission if approval changed after selection. No source evaluation
-or fallback target is permitted during this selection.
+Entrypoint file arguments are project-relative invocation defaults.
+Jig captures those files for each Run. Binding resources remain review-pinned.
+The CLI resolves the defaults from the pinned approval and refuses submission if that approval changed.
+Invocation selection evaluates no declarations and chooses no fallback target.
 
 The lock contains no absolute runtime path, runtime version guess, host closure, sandbox
 detail, process identity, coordinator epoch, or local approval.
@@ -1076,9 +1078,10 @@ Applying a reviewed Plan:
 3. writes the exact proposed `jig.lock` durably; and
 4. advances local admission in one compare-and-set transaction.
 
-Apply never rereads or reevaluates visible source. If source has since changed,
-that edit remains a later proposal; it cannot mutate the retained Plan. If the
-Plan's base admission has changed, apply returns stale and grants nothing.
+Applying a standalone review uses its retained proposal.
+Interactive review and Run additionally recheck source before recording approval.
+A source mismatch at that check or a conflicting approval stops the command before launch.
+Neither path reevaluates source during apply. Edits cannot mutate the retained Plan.
 
 Lock publication precedes admission. A crash between the two leaves a visible
 but inert lock and the old complete admission. Replaying the same retained Plan

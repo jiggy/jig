@@ -7,7 +7,12 @@ import {
   type ProjectSession,
 } from '../../src/administration/project.js'
 import { RootAdministrationError, type RootRunTerminal } from '../../src/administration/root.js'
-import { main, privateCliRunFailure, renderFailure } from '../../src/cli.js'
+import {
+  main,
+  privateCliInteractiveRun,
+  privateCliRunFailure,
+  renderFailure,
+} from '../../src/cli.js'
 import { privateCliHumanText } from '../../src/cli-presentation.js'
 import { CheckError } from '../../src/diagnostics.js'
 import {
@@ -24,6 +29,24 @@ const operationSecret =
   'SYNTHETIC_OPERATION_FAILURE /private/input Authorization=Bearer SYNTHETIC_TICKET'
 const closeSecret = 'SYNTHETIC_CLOSE_FAILURE /private/host SYNTHETIC_RECOVERY_TICKET'
 const recovery = 'https://jig.md/reference/troubleshooting#unconfirmed-cleanup'
+
+test('only an unpinned human Run can request interactive approval', () => {
+  const human = { interactive: true }
+  const run = ['run', 'flow:flows/hello']
+  expect(privateCliInteractiveRun(['run'], human)).toBe(true)
+  expect(privateCliInteractiveRun([...run, '--receive', 'events'], human)).toBe(true)
+  expect(privateCliInteractiveRun([...run, '--input', '"--json"'], human)).toBe(true)
+  expect(privateCliInteractiveRun([...run, '--json'], human)).toBe(false)
+  expect(privateCliInteractiveRun([...run, '--help'], human)).toBe(false)
+  expect(privateCliInteractiveRun(run, { interactive: false })).toBe(false)
+  expect(privateCliInteractiveRun(run, { ...human, runArgumentsPrepared: true })).toBe(false)
+  expect(
+    privateCliInteractiveRun(run, {
+      ...human,
+      expectedAdmissionDigest: `sha256:${'0'.repeat(64)}`,
+    }),
+  ).toBe(false)
+})
 
 for (const [origin, source] of [
   ['default', 'built-in default'],

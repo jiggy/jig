@@ -256,8 +256,9 @@ Open the reported declaration paths to review the edit.
 Use [`jig check --diff`](results.md#check-working-composition) when the project has a retained approval.
 Check that the caller's `import` slot selects the new Binding.
 Confirm that the diff omits every other existing caller slot.
-Use `jig check` before the first approval.
+Use `jig check` for a working-tree check without a retained comparison.
 
-Run `jig review` separately before running the new configuration.
+Run the new configuration interactively to review and approve it.
+Use standalone `jig review` before an automated run.
 Use ordinary source edits for computed or shared declarations and conditional call sites.
 See the [CLI contract](../spec/cli-experience.md#give-one-caller-slot-its-own-child-binding) for supported declaration shapes and interruption behavior.

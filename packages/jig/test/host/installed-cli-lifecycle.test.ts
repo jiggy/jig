@@ -136,7 +136,16 @@ test('installed CLI: pristine initialized greeting, exact output, real saved ins
     expect(unreviewed.stdout).toBe('')
     expect(unreviewed.stderr).toContain('No locally approved revision to search.')
     expect(existsSync(join(project, '.jig'))).toBe(false)
-    await command([cli, 'review', '--yes', '--allow-resolution-network'], project)
+    const interactive = await command(
+      [
+        process.env.PYTHON ?? 'python3',
+        join(import.meta.dir, '../fixtures/installed-interactive-run.py'),
+        cli,
+      ],
+      project,
+      240_000,
+    )
+    expect(interactive.stdout).toContain('Installed terminal approval')
     const greetingTest = await command([...bunTest, 'tests/greeting.test.ts'], project)
     expect(greetingTest.stderr).toContain('1 pass')
     const application = join(tooling, 'application.mjs')

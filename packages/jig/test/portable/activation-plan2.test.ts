@@ -95,6 +95,12 @@ function candidateFixture(paths: readonly string[] = ['flows/run'], extraInertPa
           planningObservationDigest,
         }),
         planningObservationDigest,
+        mechanismDigest: digest('mechanism'),
+        source: {},
+        usedAgentPreference: false,
+        flowFingerprints: Object.fromEntries(
+          Object.keys(lock.packages).map((path) => [path, digest(path)]),
+        ),
         lockDigest: privateProjectLocalLockDigest(lock),
         declarationArtifact: {
           kind: 'author-closure/1',
@@ -273,6 +279,12 @@ function slottedCandidateFixture(
           planningObservationDigest,
         }),
         planningObservationDigest,
+        mechanismDigest: digest('mechanism'),
+        source: {},
+        usedAgentPreference: false,
+        flowFingerprints: Object.fromEntries(
+          Object.keys(lock.packages).map((path) => [path, digest(path)]),
+        ),
         lockDigest: privateProjectLocalLockDigest(lock),
         declarationArtifact: {
           kind: 'author-closure/1',

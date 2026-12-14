@@ -25,17 +25,15 @@ Create an editable first Flow:
 ```sh
 jig init hello-jig
 cd hello-jig
-jig check
-jig review --allow-resolution-network
 jig run flow:flows/hello --input '"Ada"'
 ```
 
 The generated DOX hierarchy and bundled skills guide scoped edits and verification.
 Source builds warn when the [FLOW skill](https://jig.md/for-agents#install-authoring-skills) needs separate installation.
-Initialization installs nothing and approves nothing. Review prepares the SDK
-privately and asks for approval. The resolution flag allows dependency-selected
-network requests before approval; declining cannot undo those requests. Runs
-gain no network access. No separate Bun install is needed.
+Initialization installs nothing and approves nothing.
+On the first run, Jig asks before making fresh dependency-resolution requests.
+Inspect the displayed source changes and approve the exact revision to run it.
+No separate Bun install is needed.
 
 Then [add a support-reply Agent](https://jig.md/build/agents#build-your-first-agent-method)
 to that same project. Read the [first Flow guide](https://jig.md/start/#1-create-the-project), or try
@@ -226,7 +224,7 @@ Supply the exact caller Binding and slot, a new Binding name, and the child slot
 The command supports discovery and literal Binding membership in `jig.ts`.
 See [Binding authoring](https://jig.md/build/design#give-one-caller-slot-its-own-child-binding).
 
-Use `jig check` to link the complete working configuration before review.
+Use `jig check` when you want to link the working configuration without approval or execution.
 
 On hosts that need a proxy for npm fetches, configure `JIG_DEPENDENCY_HTTPS_PROXY` in the operator environment.
 See the [dependency preparation proxy guide](https://jig.md/build/dependencies#dependency-preparation-proxy).

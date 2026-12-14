@@ -1,6 +1,10 @@
 import type { NativeAcpClient } from '../project/grants.js'
 import { DEPENDENCY_PREPARATION_LIMIT_POLICY } from '../project/limits.js'
-import type { PrivateInspectionEnvironmentCheck } from './activation-admission-store.js'
+import {
+  inspectPrivateRunApproval,
+  type PrivateInspectionEnvironmentCheck,
+} from './activation-admission-store.js'
+import { privateActivationTargetKey } from './activation-planning.js'
 import { inspectPrivateBunDirectIdentity } from './bun-direct-run.js'
 import { PRIVATE_BUN_HTTPS_PROXY_ENV } from './bun-native-preparation-protocol.js'
 import {
@@ -16,10 +20,87 @@ import {
 import { PrivateLinuxCgroupBackend } from './linux-rootless-backend.js'
 import { PrivateMacosBackend } from './macos-native-backend.js'
 import { openPrivateAcpResources } from './private-acp-resources.js'
-import { privateDetectedAgentAlternatives } from './project-resource-qualification.js'
+import {
+  privateDetectedAgentAlternatives,
+  qualifyPrivateProjectAcpResources,
+} from './project-resource-qualification.js'
 import type { PrivateProjectSessionHost } from './project-session-controller.js'
 import { PRIVATE_AGENT_PREFERENCE_ENV } from './review-agent-setup.js'
+import { reviewedProjectSourceMatches } from './reviewed-project-source.js'
 import { PRIVATE_DEFAULT_ROOT_RUN_TIMEOUT_MS } from './root-run-timeout-policy.js'
+
+export async function inspectPrivateInstalledRunApproval(
+  location: PrivateInstalledBunLocation,
+  environment: Readonly<Record<string, string | undefined>>,
+  directory: string,
+  signal: AbortSignal,
+) {
+  return inspectPrivateRunApproval(directory, async (root, artifact) => {
+    const { candidate, lock } = artifact
+    if (
+      candidate.usedAgentPreference &&
+      environment[PRIVATE_AGENT_PREFERENCE_ENV] !== lock.agentOverride
+    )
+      return false
+    if (!(await reviewedProjectSourceMatches(root, artifact, signal))) return false
+    const host = await openPrivateInstalledBunHost(location, environment, directory)
+    const support = await inspectPrivateExecutionBackendSupport(host.backend)
+    if (support.digest !== candidate.mechanismDigest) return false
+    const needsQualification = candidate.targets.some(
+      ({ disposition }) =>
+        disposition.state === 'unavailable' && disposition.code === 'RUNTIME_UNAVAILABLE',
+    )
+    const failures = needsQualification
+      ? await qualifyPrivateProjectAcpResources({
+          requests: candidate.targets.map(({ request }) => request),
+          resources: host.acpResources,
+          installedSupport: host.installedBunSupport,
+          featureFailures: new Map(
+            candidate.targets.flatMap(({ request, disposition }) =>
+              disposition.state === 'unavailable' && disposition.code === 'FEATURE_UNAVAILABLE'
+                ? [
+                    [
+                      privateActivationTargetKey(request.target),
+                      disposition.evidenceDigests[0]!,
+                    ] as const,
+                  ]
+                : [],
+            ),
+          ),
+          signal,
+        })
+      : undefined
+    for (const { request, disposition } of candidate.targets) {
+      signal.throwIfAborted()
+      const observed = failures?.get(privateActivationTargetKey(request.target))
+      if (disposition.state === 'unavailable') {
+        if (
+          disposition.code === 'RUNTIME_UNAVAILABLE' &&
+          observed?.evidenceDigests[0] !== disposition.evidenceDigests[0]
+        )
+          return false
+        continue
+      }
+      if (observed !== undefined) return false
+      const identity = await inspectPrivateBunDirectIdentity(
+        {
+          request,
+          execution: disposition.execution,
+          installedSupport: host.installedBunSupport,
+          httpGrants: host.httpGrants,
+          acpResources: host.acpResources,
+        },
+        support,
+      )
+      if (
+        identity.digest !== disposition.recipeDigest ||
+        identity.observationDigest !== disposition.observationDigest
+      )
+        return false
+    }
+    return true
+  })
+}
 
 /** Read-only comparison against the same resource-aware identity used by planning. */
 export function privateInstalledEnvironmentCheck(

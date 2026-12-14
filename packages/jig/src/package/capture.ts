@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { type BigIntStats, constants } from 'node:fs'
 import { type FileHandle, lstat, open, opendir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -30,6 +31,7 @@ const MAX_DIRECTORY_ENTRIES = 262_144
 // Linux O_TMPFILE is __O_TMPFILE | O_DIRECTORY; Node does not expose it.
 const O_TMPFILE = 0o20000000 | constants.O_DIRECTORY
 const backingReaders = new WeakMap<FileHandle, FileHandle>()
+const sourceFingerprints = new WeakMap<CapturedPackage, string>()
 
 /** Resource ceiling shared with private materializers which verify by recapture. */
 export const PACKAGE_CAPTURE_LIMITS = Object.freeze({ directories: MAX_DIRECTORIES })
@@ -238,7 +240,9 @@ async function captureOpenedRootAttempt(
     try {
       const files = Object.freeze(records.map(({ path, size }) => Object.freeze({ path, size })))
       const digest = await packageDigest(files, (file) => snapshot.stream(file.path))
-      return createCapturedPackage(root.requestedPath, files, digest, snapshot)
+      const captured = createCapturedPackage(root.requestedPath, files, digest, snapshot)
+      sourceFingerprints.set(captured, fingerprintDigest(verification))
+      return captured
     } catch (error) {
       await snapshot.dispose()
       throw error
@@ -253,6 +257,35 @@ async function captureOpenedRootAttempt(
     }
     await backing?.close().catch(() => undefined)
   }
+}
+
+export function capturedPackageSourceFingerprint(captured: CapturedPackage): string {
+  const digest = sourceFingerprints.get(captured)
+  if (digest === undefined) throw new TypeError('package did not capture a working source tree')
+  return digest
+}
+
+/** Reuse the confined capture verifier without copying package contents. */
+export async function inspectPackageSourceFingerprint(
+  sourceRoot: string,
+  directory: FileHandle,
+  selection: PackageCaptureSelection,
+): Promise<string> {
+  const root = await duplicateDirectoryRoot(sourceRoot, directory)
+  try {
+    return fingerprintDigest(await fingerprintTree(root, selection))
+  } finally {
+    await root.handle.close()
+  }
+}
+
+function fingerprintDigest(files: readonly SourceFingerprint[]): string {
+  const hash = createHash('sha256')
+  for (const { path, device, inode, links, size, modifiedNs, changedNs } of files)
+    hash.update(
+      JSON.stringify([path, device, inode, links, size, modifiedNs, changedNs].map(String)) + '\n',
+    )
+  return `sha256:${hash.digest('hex')}`
 }
 
 export function createCapturedPackage(
@@ -632,6 +665,8 @@ async function fingerprintTree(
           directories.add(key)
           await walk(entry.handle, logicalPath)
         } else {
+          if (result.length >= (selection?.maximumFiles ?? MAX_FILES))
+            invalid('PACKAGE_LIMIT', 'package exceeds its file limit', logicalPath)
           result.push(fingerprint(logicalPath, entry.information))
         }
       } finally {

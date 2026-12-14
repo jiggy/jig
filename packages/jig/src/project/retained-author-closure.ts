@@ -1,3 +1,4 @@
+import { invalid } from '../diagnostics.js'
 import type { PrivateFileLocation } from '../internal/descriptor-files.js'
 import {
   type PackageArtifactRef,
@@ -9,6 +10,7 @@ import {
   createCapturedPackage,
 } from '../package/capture.js'
 import { packageDigest } from '../package/digest.js'
+import { comparePathBytes } from '../package/paths.js'
 import { type CapturedAuthorClosure, isCapturedAuthorClosure } from './author-module.js'
 
 export interface RetainedAuthorClosure {
@@ -21,20 +23,45 @@ export interface RetainedAuthorClosure {
 export async function retainAuthorClosure(
   storeRoot: PrivateFileLocation,
   closure: CapturedAuthorClosure,
+  grants: ReadonlyMap<string, Uint8Array>,
 ): Promise<RetainedAuthorClosure> {
+  const captured = await captureAuthorSource(closure, grants)
+  try {
+    return Object.freeze({
+      kind: 'author-closure/1' as const,
+      closureDigest: closure.closureDigest,
+      package: await publishCapturedPackage(storeRoot, captured),
+    })
+  } finally {
+    await captured.dispose()
+  }
+}
+
+/** Recreate the same source-only artifact without evaluating or publishing it. */
+export async function captureAuthorSource(
+  closure: CapturedAuthorClosure,
+  grants: ReadonlyMap<string, Uint8Array>,
+) {
   if (!isCapturedAuthorClosure(closure)) {
     throw new TypeError('author closure was not produced by the capture boundary')
   }
+  const bytes = new Map(grants)
+  for (const { projectPath } of closure.modules) {
+    // Imported JSON grants and the grant catalog must describe the same capture.
+    const source = closure.read(projectPath)
+    const grant = bytes.get(projectPath)
+    if (grant !== undefined && !Buffer.from(grant).equals(source))
+      invalid(
+        'PROJECT_SOURCE_CHANGED',
+        'An imported grant changed during declaration capture.',
+        projectPath,
+      )
+    bytes.set(projectPath, source)
+  }
   const files = Object.freeze(
-    closure.modules.map(({ projectPath, sourceBytes }) =>
-      Object.freeze({
-        path: projectPath,
-        size: sourceBytes,
-      }),
-    ),
-  )
-  const bytes = new Map(
-    closure.modules.map(({ projectPath }) => [projectPath, closure.read(projectPath)]),
+    [...bytes.keys()]
+      .sort(comparePathBytes)
+      .map((path) => Object.freeze({ path, size: bytes.get(path)!.byteLength })),
   )
   let disposed = false
   const backing: CapturedPackageBacking = {
@@ -53,18 +80,11 @@ export async function retainAuthorClosure(
       bytes.clear()
     },
   }
-  let captured: ReturnType<typeof createCapturedPackage> | undefined
   try {
     const digest = await packageDigest(files, (file: CapturedFile) => backing.stream(file.path))
-    captured = createCapturedPackage('captured author closure', files, digest, backing)
-    const reference = await publishCapturedPackage(storeRoot, captured)
-    return Object.freeze({
-      kind: 'author-closure/1' as const,
-      closureDigest: closure.closureDigest,
-      package: reference,
-    })
-  } finally {
-    if (captured === undefined) await backing.dispose()
-    else await captured.dispose()
+    return createCapturedPackage('captured author closure', files, digest, backing)
+  } catch (error) {
+    await backing.dispose()
+    throw error
   }
 }

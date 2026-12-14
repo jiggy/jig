@@ -202,7 +202,7 @@ describe('private declaration-source capture', () => {
       let closure: Awaited<ReturnType<typeof captureOpenedAuthorClosure>> | undefined
       try {
         closure = await captureOpenedAuthorClosure(project, ['jig.ts'])
-        const retained = await retainAuthorClosure(store, closure)
+        const retained = await retainAuthorClosure(store, closure, new Map())
         closure.dispose()
         closure = undefined
         await project.dispose()

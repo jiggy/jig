@@ -61,37 +61,23 @@ An application-root dependency does not replace the Flow's declaration.
 ## 2. Review and approve
 
 ```sh
-jig check
-jig review --allow-resolution-network
-```
-
-`jig check` links the working project and reports configuration problems.
-Inspect the generated source with your editor.
-Read the displayed package changes, execution policy, and available targets.
-The summary does not replace source review.
-
-The resolution flag permits dependency-selected network requests before approval.
-Declining cannot undo those requests.
-It grants no network access to Runs and does not update supplied dependency locks.
-See [dependency preparation](../build/dependencies.md#fresh-resolution-and-network-access) before using it with unfamiliar packages.
-
-Jig then asks:
-
-```text
-Approve this exact revision for execution? [y/N]
-```
-
-Enter `y` to authorize that revision.
-Declining leaves it unapproved.
-Review prepares and retains dependencies privately, so this tutorial needs no per-Flow installation.
-
-## 3. Run and read the result
-
-After approval:
-
-```sh
 jig run flow:flows/hello --input '"Ada"'
 ```
+
+On the first run, Jig asks before fresh dependency resolution.
+Read that prompt before allowing dependency-selected network requests.
+Jig then shows the captured source changes and the affected targets.
+
+```text
+Approve this exact revision and continue? [y/N/d for details]
+```
+
+Enter `d` to inspect the same proposal in detail.
+Enter `y` to approve the exact revision and continue.
+Enter alone declines and starts no Flow.
+Jig prepares and retains dependencies privately.
+
+## 3. Read the result
 
 Expect these fields in the result:
 
@@ -119,19 +105,19 @@ With Bun on your PATH, run `bun test` to check the greeting through installed Ji
 ## 4. Change the greeting
 
 In `flows/hello/FLOW.ts`, replace `Hello,` with `Welcome,`.
-Review the change and run again:
+Run the same command:
 
 ```sh
-jig review --allow-resolution-network
 jig run flow:flows/hello --input '"Ada"'
 ```
 
 Approve only after inspecting the source change.
 Expect `{"message":"Welcome, Ada!"}`.
-Until approval, Runs continue using the previously accepted revision.
+Declining preserves the previous approval and starts no Flow.
+Unchanged interactive runs reuse the approval without prompting.
+Redirected streams and `--json` use the last approved revision.
+Use standalone `jig review` to approve a revision before running it through automation.
 
-Code edits can need fresh dependency resolution when no authored lock exists.
-An unchanged review reuses admitted bytes.
 [Manage dependencies](../build/dependencies.md) explains authored locks and reusable libraries.
 
 ## If the first run fails
