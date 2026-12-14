@@ -10,6 +10,7 @@ import {
   type PrivateBunExecutionLayout,
   privateBunAliasPackageName,
 } from './bun-execution-layout.js'
+import { privateBunRetainsSourceFile } from './bun-native-inputs.js'
 import {
   type PrivateBunPreparationLimitFailure,
   type PrivateBunPreparationMode,
@@ -77,11 +78,10 @@ export async function capturePrivateBunPreparedTree(
         },
       )
   }
-  const selectedSource = (path: string): boolean =>
-    workspace === undefined ||
-    workspace.selected.some((member) => path === member || path.startsWith(`${member}/`))
+  const patches = new Set(patchPaths)
   const ancestor = (path: string): boolean =>
-    (workspace?.selected.some((member) => member.startsWith(`${path}/`)) ?? false) ||
+    (workspace?.selected.some((member) => member === path || member.startsWith(`${path}/`)) ??
+      false) ||
     patchPaths.some((patch) => patch.startsWith(`${path}/`))
   const visit = async (root: string, prefix: string, installed = false): Promise<void> => {
     const names: string[] = []
@@ -94,13 +94,8 @@ export async function capturePrivateBunPreparedTree(
       const physical = join(root, name)
       const information = await lstat(physical)
       const dependencyTree = installed || name === 'node_modules'
-      const retained =
-        dependencyTree ||
-        selectedSource(path) ||
-        ancestor(path) ||
-        patchPaths.includes(path) ||
-        (prefix === '' && (name === 'package.json' || name === 'bun.lock'))
-      if (!retained) continue
+      const sourceFile = privateBunRetainsSourceFile(path, workspace?.selected, patches)
+      if (!dependencyTree && !sourceFile && !ancestor(path)) continue
       if (information.isSymbolicLink()) {
         if (workspace === undefined || !dependencyTree)
           unsupported('prepared source contains an unauthorized link')
@@ -134,8 +129,7 @@ export async function capturePrivateBunPreparedTree(
         unsupported('evaluation dependencies cannot require native addons or install builds')
       // Intermediate directories locate members, but their unrelated authored
       // files are not part of the selected source or installation inputs.
-      if (!dependencyTree && !selectedSource(path) && prefix !== '' && !patchPaths.includes(path))
-        continue
+      if (!dependencyTree && !sourceFile) continue
       reserveRecord()
       if (information.size > limits.preparedBytes - total)
         throw new WorkerFailure(

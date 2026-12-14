@@ -3,6 +3,21 @@ import {
   requirePrivateBunResolutionManifest,
 } from './bun-native-lock-policy.js'
 
+/** Use the same authored-file boundary for collection, verification and reuse. */
+export function privateBunRetainsSourceFile(
+  path: string,
+  selected: readonly string[] | undefined,
+  patches: ReadonlySet<string>,
+): boolean {
+  return (
+    selected === undefined ||
+    path === 'package.json' ||
+    path === 'bun.lock' ||
+    patches.has(path) ||
+    selected.some((member) => path.startsWith(`${member}/`))
+  )
+}
+
 /** The worker stages exactly these native inputs before installation; all other source stays inert. */
 export async function privateBunNativeInputs(input: {
   readonly paths: readonly string[]

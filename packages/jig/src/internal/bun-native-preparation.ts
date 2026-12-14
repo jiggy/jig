@@ -17,6 +17,7 @@ import {
   type PrivateBunExecutionLayout,
   privateBunAliasPackageName,
 } from './bun-execution-layout.js'
+import { privateBunRetainsSourceFile } from './bun-native-inputs.js'
 import { requirePrivateBunPatches } from './bun-native-lock-policy.js'
 import {
   encodePrivateBunMessage,
@@ -698,13 +699,8 @@ export async function decodePrivateBunPreparedResult(
           ),
         ),
   )
-  const retainedSource = input.captured.files.filter(
-    ({ path }) =>
-      input.workspace === undefined ||
-      path === 'package.json' ||
-      path === 'bun.lock' ||
-      patchPaths.has(path) ||
-      selected.some((member) => path.startsWith(`${member}/`)),
+  const retainedSource = input.captured.files.filter(({ path }) =>
+    privateBunRetainsSourceFile(path, input.workspace?.selected, patchPaths),
   )
   const sourcePaths = new Set(retainedSource.map(({ path }) => path))
   for (const file of retainedSource) {

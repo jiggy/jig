@@ -771,6 +771,8 @@ provider edits. Check preparation and assembly counts separately.
 The portable preparation evidence suite verifies loss and corruption against
 the actual artifact store. Its inert fixtures establish byte checks without
 claiming a native installation.
+It also stages and recollects a workspace tree with a nested member manifest.
+Reassembly preserves the prepared digest and keeps the manifest out of installer evidence.
 
 Keep initial registry preparation and patch-pinning checks intact.
 After those checks, author and repair locks using only local workspace dependencies.
