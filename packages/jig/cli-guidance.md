@@ -151,6 +151,10 @@ All selected domain requirements still apply.
   Details expand the same proposal. Consent for fresh resolution and changed
   grants stays separate from approval. An interrupted or declined review cannot launch.
 
+  Show the fresh resolution scope once, through the interactive prompt or the
+  standalone warning. Keep escaped package progress, including the project
+  dependency manifest, in plain and animated review output.
+
   Pin the resulting admission through ordinary invocation selection and submission.
   Redirected, JSON and inherited-pin paths retain their existing approval rules.
 

@@ -319,10 +319,7 @@ npm install --global @jigging/jig@alpha
 jig init hello-jig
 cd hello-jig
 
-# Review the source, then approve it
-jig review --allow-resolution-network
-
-# Run the approved method
+# Review and run the greeting
 jig run flow:flows/hello --input '"Ada"'
 ```
 
@@ -332,8 +329,8 @@ Expected result:
 Hello, Ada!
 ```
 
-Review may access the network to resolve dependencies.
-Inspect the source and policy before approving.
+Jig asks before making fresh dependency-resolution requests.
+Inspect the source and policy before approving the run.
 
 ### Combine specialists into a workflow
 

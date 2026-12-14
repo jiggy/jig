@@ -490,11 +490,8 @@
 <span class="terminal-prompt">$</span> <span class="syntax-blue">jig</span> init hello-jig
 <span class="terminal-prompt">$</span> <span class="syntax-blue">cd</span> hello-jig
 
-<span class="terminal-comment"># Review the source, then approve it</span>
-<span class="terminal-prompt">$</span> <span class="syntax-blue">jig</span> review --allow-resolution-network
-
-<span class="terminal-comment"># Run the approved method</span>
-<span class="terminal-prompt">$</span> <span class="syntax-blue">jig</span> run flow:flows/hello <span class="syntax-cyan">--input</span> <span class="syntax-green">'"Ada"'</span></code></pre><div class="terminal-result"><svg class="icon"><use href="#check"/></svg><code>Hello, Ada!</code><span>Your first result.</span></div><p>Review may access the network to resolve dependencies. Inspect the source and policy before approving.</p>
+<span class="terminal-comment"># Review and run the greeting</span>
+<span class="terminal-prompt">$</span> <span class="syntax-blue">jig</span> run flow:flows/hello <span class="syntax-cyan">--input</span> <span class="syntax-green">'"Ada"'</span></code></pre><div class="terminal-result"><svg class="icon"><use href="#check"/></svg><code>Hello, Ada!</code><span>Your first result.</span></div><p>Jig asks before making fresh dependency-resolution requests. Inspect the source and policy before approving the run.</p>
   </div>
   <div class="setup-panel setup-agent-panel" id="setup-agent" role="tabpanel" tabindex="0" aria-labelledby="setup-tab-agent">
     <p class="setup-agent-intro"><svg class="icon" aria-hidden="true"><use href="#spark"/></svg> Paste this into your coding Agent.</p>

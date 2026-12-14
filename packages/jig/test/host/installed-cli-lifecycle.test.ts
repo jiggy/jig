@@ -87,7 +87,13 @@ test('installed CLI: pristine initialized greeting, exact output, real saved ins
       basis: 'working-tree',
       status: 'linked',
     })
-    await command([cli, 'review', '--yes', '--allow-resolution-network'], starter)
+    const interactiveFixture = join(import.meta.dir, '../fixtures/installed-interactive-run.py')
+    const kitchen = await command(
+      [process.env.PYTHON ?? 'python3', interactiveFixture, cli, 'kitchen'],
+      starter,
+      240_000,
+    )
+    expect(kitchen.stdout).toContain('resolved two packages with one decision')
     const kitchenTests = await command([...bunTest, 'tests/shifts.test.ts'], starter)
     expect(kitchenTests.stderr).toContain('2 pass')
     await command([cli, 'init', project], root)
@@ -137,11 +143,7 @@ test('installed CLI: pristine initialized greeting, exact output, real saved ins
     expect(unreviewed.stderr).toContain('No locally approved revision to search.')
     expect(existsSync(join(project, '.jig'))).toBe(false)
     const interactive = await command(
-      [
-        process.env.PYTHON ?? 'python3',
-        join(import.meta.dir, '../fixtures/installed-interactive-run.py'),
-        cli,
-      ],
+      [process.env.PYTHON ?? 'python3', interactiveFixture, cli],
       project,
       240_000,
     )

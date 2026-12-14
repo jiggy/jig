@@ -130,6 +130,7 @@ execution evidence.
   Interactive Run uses the same planner after its read-only freshness check.
   Specify scoped source and host evidence, retained source diffs, separate
   consent, exact approval pinning and no launch on refusal.
+  Keep the resolution prompt or warning review-wide. Keep escaped progress per package.
 
 - CLI syntax themes and shell selection belong in `cli-experience.md`. Keep
   heading emphasis at least as strong as subordinate details, including expanded

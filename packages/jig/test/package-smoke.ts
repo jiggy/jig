@@ -247,10 +247,9 @@ await assert.rejects(new Jig().run('hello', { input: 'Ada' }), error =>
   const greeting = join(consumer, 'greeting')
   const initializedGreeting = await run([command, 'init', greeting], consumer)
   assert.match(initializedGreeting.stdout, /Open README\.md in the project directory/)
-  assert.match(
-    await readFile(join(greeting, 'README.md'), 'utf8'),
-    /jig review --allow-resolution-network/,
-  )
+  const greetingReadme = await readFile(join(greeting, 'README.md'), 'utf8')
+  assert.ok(greetingReadme.includes(`jig run flow:flows/hello --input '"Ada"'`))
+  assert.doesNotMatch(greetingReadme, /jig review --allow-resolution-network/)
   assert.match(await readFile(join(greeting, 'flows/hello/FLOW.ts'), 'utf8'), /@jigging\/flow/)
   const skillBundle = JSON.parse(
     await readFile(join(installed, 'libexec/init-skills.json'), 'utf8'),
@@ -296,6 +295,8 @@ await assert.rejects(new Jig().run('hello', { input: 'Ada' }), error =>
   const added = await run([command, 'new', 'summarize'], greeting)
   assert.match(added.stdout, /Created Flow "flows\/summarize"/)
   assert.match(added.stdout, /Edit flows\/summarize\/FLOW\.ts/)
+  assert.match(added.stdout, /jig run 'flow:flows\/summarize'/)
+  assert.doesNotMatch(added.stdout, /jig review/)
   assert.doesNotMatch(added.stdout, /FLOW\.md/)
   assert.match(await readFile(join(greeting, 'flows/summarize/FLOW.ts'), 'utf8'), /@jigging\/flow/)
   await assert.rejects(stat(join(greeting, '.jig')), { code: 'ENOENT' })

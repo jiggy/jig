@@ -73,15 +73,15 @@ If review cannot prepare dependencies, use [dependency troubleshooting](../refer
 
 ## Fresh resolution and network access
 
-When fresh resolution needs permission, interactive `jig run` asks before contacting the network.
-Standalone review uses an explicit flag for the same permission:
+When fresh resolution needs permission, interactive `jig run` asks once for the review before contacting the network.
+Use the explicit flag for standalone review, which warns once before fresh resolution.
 
 ```sh
 jig review --allow-resolution-network
 ```
 
-Bun can contact dependency-selected destinations before Jig validates the
-resolved graph, including host-reachable private and loopback services.
+Bun can contact dependency-selected public, private-network, and loopback
+services before Jig validates the resolved graph.
 Declining execution or failing resolution cannot undo those requests. The flag
 does not filter destinations or authorize network access during Runs. `--yes`
 approves execution only.
@@ -92,7 +92,7 @@ Git, file, tarball, and custom-registry dependencies remain unsupported. Known u
 declarations fail before resolution. Transitive declarations may fail after
 requests.
 
-Jig identifies each Flow before resolution.
+Progress identifies each package as Jig prepares it, including the project manifest for dependency selectors.
 
 Jig retains generated locks and prepared packages privately. Review does not
 write `bun.lock` or `node_modules` into your Flow. Separate machines resolving
@@ -146,7 +146,7 @@ JIG_DEPENDENCY_HTTPS_PROXY="$HTTPS_PROXY" jig review
 The setting applies to HTTPS requests from the dependency installer during review.
 The installer still uses the default registry, verifies TLS and lock integrity, and disables scripts.
 With a supplied valid lock, preparation can fetch the locked bytes through the proxy.
-Resolving a missing lock still needs `--allow-resolution-network`.
+When standalone review resolves a missing lock, it still needs `--allow-resolution-network`.
 
 Keep proxy credentials in the operator's environment.
 Jig leaves them out of project files, review diagnostics, and Flow environments.

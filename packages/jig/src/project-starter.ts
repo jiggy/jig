@@ -95,6 +95,8 @@ const readme = [
   '',
   '## Try it',
   '',
+  'In a terminal, run this command from the project directory.',
+  '',
   '```sh',
   'jig run binding:kitchen --input @tests/fixtures/weekend.json',
   '```',
@@ -108,7 +110,7 @@ const readme = [
   '| Sunday breakfast | Cal |',
   '| Sunday lunch | Ada |',
   '',
-  'Try `tests/fixtures/short-staffed.json` in the same command or in `jig explore`.',
+  'Try `tests/fixtures/short-staffed.json` in the same command or in `jig explore` after approval.',
   'Saturday lunch stays open and the Run returns `needs-cover` with the rest of the roster.',
   '',
   '## Follow the decision',
@@ -135,14 +137,18 @@ export function kitchenShiftFiles(
   const contractSchema = 'https://flow.jig.md/schemas/invocation-contract-0.schema.json'
   const text = { type: 'string', minLength: 1 }
   const object = (properties: Record<string, object>) => ({
-    type: 'object', properties, required: Object.keys(properties), additionalProperties: false,
+    type: 'object',
+    properties,
+    required: Object.keys(properties),
+    additionalProperties: false,
   })
   const chooser = {
     $schema: contractSchema,
     id: 'https://jig.md/contracts/starter/choose-cook',
     version: '1.0.0',
     input: {
-      type: 'array', minItems: 1,
+      type: 'array',
+      minItems: 1,
       items: object({ cook: text, assigned: { type: 'integer', minimum: 0 } }),
     },
     result: object({ outcome: { enum: ['done'] }, output: object({ cook: text }) }),
@@ -156,7 +162,8 @@ export function kitchenShiftFiles(
       contract: {
         $schema: contractSchema,
         input: {
-          type: 'array', minItems: 1,
+          type: 'array',
+          minItems: 1,
           items: object({ shift: text, available: { type: 'array', items: text } }),
         },
         outcomes: { 'needs-cover': 'At least one shift has no available cook.' },
@@ -175,7 +182,7 @@ export function kitchenShiftFiles(
     { shift: 'Sunday breakfast', available: ['Bea', 'Cal'] },
     { shift: 'Sunday lunch', available: ['Ada', 'Cal'] },
   ]
-  const shortStaffed = weekend.map(slot =>
+  const shortStaffed = weekend.map((slot) =>
     slot.shift === 'Saturday lunch' ? { ...slot, available: [] } : slot,
   )
   return [

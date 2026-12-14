@@ -1,6 +1,5 @@
 import { types as utilTypes } from 'node:util'
 import { canonicalJson, decodeJson1, JSON_1_LIMITS, type JsonValue } from '../json.js'
-import { capturedPackageSourceFingerprint } from '../package/capture.js'
 import { validateBindingAttachmentMapForInterfaces } from '../project/attachment-routes.js'
 import { type JigDefinition, normalizeJigDefinition } from '../project/author.js'
 import type { RunTargetIdentity } from '../project/package-project.js'
