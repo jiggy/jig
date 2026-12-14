@@ -32,7 +32,7 @@ import {
 } from './project-local-lock.js'
 import {
   assertPrivateResourceQualification,
-  normalizePrivateRuntimeReadinessCause,
+  normalizePrivateRuntimeReadinessCauses,
   type PrivateRuntimeReadinessCause,
 } from './resource-qualification-evidence.js'
 import { PRIVATE_FLOW_RESOURCE_CEILINGS } from './root-operation-limits.js'
@@ -65,7 +65,7 @@ export interface PrivateActivationCandidateTarget {
     | {
         readonly state: 'unavailable'
         readonly code: PrivateResolutionUnavailableCode
-        readonly cause?: PrivateRuntimeReadinessCause
+        readonly causes?: readonly PrivateRuntimeReadinessCause[]
         readonly evidenceDigests: readonly string[]
       }
 }
@@ -916,8 +916,8 @@ function normalizeTarget(input: unknown): PrivateActivationCandidateTarget {
       'state',
       'code',
       'evidenceDigests',
-      ...(Object.hasOwn(plainObject(value.disposition, 'target disposition'), 'cause')
-        ? ['cause']
+      ...(Object.hasOwn(plainObject(value.disposition, 'target disposition'), 'causes')
+        ? ['causes']
         : []),
     ],
     'target disposition',
@@ -928,8 +928,8 @@ function normalizeTarget(input: unknown): PrivateActivationCandidateTarget {
   if (!isUnavailableCode(disposition.code)) {
     throw new TypeError('target disposition has an invalid unavailable code')
   }
-  if (Object.hasOwn(disposition, 'cause') && disposition.code !== 'RUNTIME_UNAVAILABLE')
-    throw new TypeError('only runtime refusal may retain a readiness cause')
+  if (Object.hasOwn(disposition, 'causes') && disposition.code !== 'RUNTIME_UNAVAILABLE')
+    throw new TypeError('only runtime refusal may retain readiness causes')
   const evidence = ordinaryArray(disposition.evidenceDigests, MAX_EVIDENCE, 'target evidence')
     .map((digest) => requireDigest(digest, 'target evidence'))
     .sort()
@@ -944,8 +944,12 @@ function normalizeTarget(input: unknown): PrivateActivationCandidateTarget {
     disposition: Object.freeze({
       state: 'unavailable' as const,
       code: disposition.code,
-      ...(Object.hasOwn(disposition, 'cause')
-        ? { cause: normalizePrivateRuntimeReadinessCause(disposition.cause) }
+      ...(Object.hasOwn(disposition, 'causes')
+        ? {
+            causes: normalizePrivateRuntimeReadinessCauses(
+              ordinaryArray(disposition.causes, 256, 'readiness causes'),
+            ),
+          }
         : {}),
       evidenceDigests: Object.freeze(evidence),
     }),

@@ -18,14 +18,14 @@ async function fixture(run: (root: string, command: Command) => Promise<void>) {
   const root = await mkdtemp(join(tmpdir(), 'jig-native-review-setup-'))
   let passed = false
   let sequence = 0
-  const command: Command = async (args) => {
+  const command: Command = async (args, preference) => {
     const child = Bun.spawn([join(installedBunLocation.releaseRoot, 'bin/jig'), ...args], {
       cwd: root,
       env: {
         ...foundationEnvironment(),
         CLAUDE_PATH: join(root, 'absent-claude'),
         CODEX_PATH: join(root, 'absent-codex'),
-        CLAUDE_PATH: join(root, 'absent-claude'),
+        ...(preference === undefined ? {} : { JIG_AGENT_PREFERENCE: preference }),
       },
       stdin: 'ignore',
       stdout: 'pipe',
@@ -55,7 +55,10 @@ async function fixture(run: (root: string, command: Command) => Promise<void>) {
     else console.error(`Native review setup evidence retained at ${root}`)
   }
 }
-type Command = (args: string[]) => Promise<{ code: number; stdout: string; stderr: string }>
+type Command = (
+  args: string[],
+  preference?: string,
+) => Promise<{ code: number; stdout: string; stderr: string }>
 
 async function put(root: string, path: string, value: unknown) {
   await mkdir(dirname(join(root, path)), { recursive: true })
@@ -70,7 +73,16 @@ export default defineJig({flows: discover('flows'), bindings: discover('bindings
   )
   await mkdir(join(root, 'bindings'))
   await put(root, 'flows/code/FLOW.meta.json', { name: 'code' })
-  await put(root, 'flows/code/FLOW.ts', 'throw new Error("Review must not run package code")')
+  await put(
+    root,
+    'flows/code/FLOW.ts',
+    `import { createInterface } from 'node:readline';
+for await (const line of createInterface({ input: process.stdin })) {
+  const request = JSON.parse(line);
+  console.log(JSON.stringify({ jsonrpc: '2.0', id: request.id, result: { outcome: 'done', output: 'independent' } }));
+  break;
+}`,
+  )
 }
 async function addUnavailableAgent(root: string) {
   await cp(
@@ -80,60 +92,78 @@ async function addUnavailableAgent(root: string) {
   )
   await put(root, 'flows/agent/FLOW.meta.json', {
     name: 'agent',
-    uses: { native: { contract: './contracts/finite-acp/contract.json' } },
+    uses: {
+      pinned: { contract: './contracts/finite-acp/contract.json' },
+      native: { contract: './contracts/finite-acp/contract.json' },
+    },
   })
   await put(root, 'flows/agent/FLOW.ts', 'throw new Error("Review must not launch an Agent")')
   await put(
     root,
     'bindings/model.ts',
     `import {defineBinding} from '@jigging/jig';
-export default defineBinding({package: 'flows/agent', slots: {native: {kind: 'acp', client: 'claude'}}});`,
+export default defineBinding({package: 'flows/agent', slots: {native: {kind: 'acp'}, pinned: {kind: 'acp', client: 'claude'}}});`,
   )
 }
 
 describe.serial('installed review setup with actual configuration evaluation', () => {
-  test('selected ACP refusal preserves actual prior approval for ordinary, details and automated review', async () => {
+  test('partial reviewed availability is exact and requires normal noninteractive approval', async () => {
     await fixture(async (root, command) => {
       await codeProject(root)
-      const initial = await command(['review', '--yes', '--allow-authority-changes'])
+      const initial = await command(['review', '--yes'])
       expect(initial.code, initial.stderr).toBe(0)
-      const lock = await readFile(join(root, 'jig.lock'))
+      const initialLock = await readFile(join(root, 'jig.lock'))
       await addUnavailableAgent(root)
       const source = await readFile(join(root, 'bindings/model.ts'))
-      for (const args of [
-        ['review'],
-        ['review', '--details'],
-        ['review', '--yes', '--allow-authority-changes'],
-      ]) {
-        const result = await command(args)
+      const missingChoice = await command(['review', '--yes', '--allow-authority-changes'])
+      expect(missingChoice.code).toBeGreaterThan(0)
+      expect(missingChoice.stderr).toContain('PROJECT_AGENT_SELECTION_REQUIRED')
+      for (const [args, diagnostic] of [
+        [['review'], 'JIG_APPROVAL_REQUIRED'],
+        [['review', '--details', '--yes'], 'JIG_AUTHORITY_APPROVAL_REQUIRED'],
+      ] as const) {
+        const result = await command([...args], 'codex')
         expect(result.code, result.stderr).toBe(2)
-        expect(result.stderr).toContain('Review could not finish')
-        expect(result.stderr).toContain('bindings/model.ts')
-        expect(result.stderr).toContain(
-          args.includes('--details')
-            ? 'Any existing approval remains unchanged'
-            : 'Previous approval unchanged',
-        )
-        expect(result.stdout).not.toContain('Project ready')
-        expect(await readFile(join(root, 'jig.lock'))).toEqual(lock)
-        expect(await readFile(join(root, 'bindings/model.ts'))).toEqual(source)
+        expect(result.stderr).toContain(diagnostic)
+        expect(result.stderr).toContain('Agent setup for unavailable targets')
+        expect(result.stdout).toContain('1 ready, 1 unavailable')
+        expect(result.stdout).toContain('PROJECT_ACP_CODEX_EXECUTABLE')
+        expect(result.stdout).toContain('PROJECT_ACP_CLAUDE_EXECUTABLE')
+        expect(await readFile(join(root, 'jig.lock'))).toEqual(initialLock)
       }
-      const retry = await command([
-        'review',
-        '--agent',
-        'claude',
-        '--allow-resolution-network',
-        '--generate-contracts',
-        '--verification',
-        'strict',
-        '--yes',
-      ])
-      expect(retry.code, retry.stderr).toBe(2)
-      expect(retry.stderr).toContain(
-        '$ jig review --agent claude --allow-resolution-network --generate-contracts --verification strict',
+      const accepted = await command(['review', '--yes', '--allow-authority-changes'], 'codex')
+      expect(accepted.code, accepted.stderr).toBe(0)
+      expect(accepted.stderr).toContain('from JIG_AGENT_PREFERENCE')
+      const approval = await readFile(join(root, 'jig.lock'))
+      expect(approval).not.toEqual(initialLock)
+      expect(JSON.parse(approval.toString()).agentOverride).toBe('codex')
+      const unchanged = await command(['review', '--yes'], 'codex')
+      expect(unchanged.code, unchanged.stderr).toBe(0)
+      expect(unchanged.stdout).toContain('1 ready, 1 unavailable')
+      expect(await readFile(join(root, 'jig.lock'))).toEqual(approval)
+
+      const blocked = await command(['run', 'binding:model', '--json'])
+      expect(blocked.code, blocked.stderr).toBeGreaterThan(0)
+      expect(blocked.stderr).toContain('RUN_TARGET_UNAVAILABLE')
+      const ready = await command(['run', 'flow:./flows/code', '--json'])
+      expect(ready.code, ready.stderr).toBe(0)
+      expect(JSON.parse(ready.stdout)).toMatchObject({ status: 'succeeded', output: 'independent' })
+
+      const oneReview = await command(
+        ['review', '--agent', 'claude', '--yes', '--allow-authority-changes'],
+        'codex',
       )
-      expect(retry.stderr).not.toContain('--yes')
-      expect(await readFile(join(root, 'jig.lock'))).toEqual(lock)
+      expect(oneReview.code, oneReview.stderr).toBe(0)
+      expect(JSON.parse(await readFile(join(root, 'jig.lock'), 'utf8')).agentOverride).toBe(
+        'claude',
+      )
+      const restored = await command(['review', '--yes', '--allow-authority-changes'], 'codex')
+      expect(restored.code, restored.stderr).toBe(0)
+      expect(JSON.parse(await readFile(join(root, 'jig.lock'), 'utf8')).agentOverride).toBe('codex')
+      const cleared = await command(['review', '--yes', '--allow-authority-changes'])
+      expect(cleared.code).toBeGreaterThan(0)
+      expect(cleared.stderr).toContain('PROJECT_AGENT_SELECTION_REQUIRED')
+      expect(await readFile(join(root, 'bindings/model.ts'))).toEqual(source)
     })
   }, 600_000)
 
@@ -173,7 +203,7 @@ export default defineJig({
         const result = await command(['review', '--yes', '--allow-authority-changes'])
         expect(result.code, result.stderr).toBe(0)
         expect(result.stderr).not.toContain('Review could not finish')
-        expect(result.stdout).toContain('Review recorded')
+        expect(result.stdout).toContain(review === 0 ? 'Review recorded' : 'Approval unchanged')
         expect(result.stdout).toContain('$ jig inspect')
         expect(result.stdout).not.toContain('Project ready')
         expect(result.stdout).not.toContain('$ jig run\n')
@@ -183,7 +213,7 @@ export default defineJig({
         else {
           expect(lock).toEqual(approvedLock)
           expect(result.stdout).toBe(
-            'Review recorded\n\n  The approved default target is unavailable. Inspect its retained cause, or choose a ready target explicitly.\n  No Flow was started.\n\n  $ jig inspect\n',
+            'Approved targets: 1 ready, 1 unavailable.\nApproval unchanged\n\n  The approved default target is unavailable. Inspect its retained cause, or choose a ready target explicitly.\n  No Flow was started.\n\n  $ jig inspect\n',
           )
         }
       }

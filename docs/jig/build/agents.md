@@ -396,20 +396,31 @@ jig review
 jig run
 ```
 
-For repeatable noninteractive review:
+Use `--agent` to choose a client for one review.
 
 ```sh
 jig review --agent claude --yes
 ```
 
-Only unpinned native ACP resources use that choice. The approved lock
-retains each exact client and `jig inspect` reports the effective selection.
-Runs cannot replace Agents. To switch after approval, review again and
-approve the changed resources. A later review may suggest the previous
-choice, but never reuses it without operator input.
+To remember a choice across reviews, export it in your operator environment.
 
-A method needing a specific native Agent explicitly pins its `client`
-in the Binding or a named grant. Those pins are not changed by `--agent`.
-Keep compatible model and native session requirements with the pin.
-HTTP-backed Agents remain separate replaceable Flow implementations.
-This feature does not yet route between HTTP and ACP implementations.
+```sh
+export JIG_AGENT_PREFERENCE=claude
+jig review
+```
+
+Review shows when it uses this preference.
+Put the export in your shell startup configuration to use it in future shells.
+To clear the preference, unset the variable and remove any startup setting.
+An explicit `--agent` takes precedence for that review.
+
+A method can pin `client` in its Binding or a named grant.
+Keep compatible models and native session requirements with their pins.
+The approved lock retains concrete clients.
+To switch them, review and approve the changed resources.
+
+If a selected client is missing, review shows its blocked targets.
+You can approve the complete revision and run its independent ready targets.
+If the default is blocked, use `jig inspect` to find a ready target.
+After you repair the setup, review again to enable affected targets.
+See [Agent client troubleshooting](../reference/troubleshooting.md#agent-client-check-fails).

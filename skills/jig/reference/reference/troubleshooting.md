@@ -50,10 +50,11 @@ See [version requirements](configuration.md#jig-version-requirements) before cha
 
 ### Agent client check fails
 
-A selected ACP prerequisite failure stops review without new approval or Flow/model execution.
-This includes unchanged reviews, scripts, `--yes`, and reviews containing a ready code target.
-An unselected missing client does not block review.
-The earlier approved code and client remain unchanged.
+A missing selected Agent prerequisite blocks its target and every target that depends on it.
+Review shows which targets remain ready before you approve the revision.
+Choose a ready target explicitly when the default is unavailable.
+After repairing setup, review again to enable the affected targets.
+Integrity faults, interrupted checks and uncertain cleanup still fail the review.
 
 Dependency preparation or requested contract generation may already have occurred.
 Use the diagnostic's client and location to identify the repair.
@@ -70,7 +71,7 @@ It performs no additional checks.
 
 Detected alternatives do not establish authentication or compatibility.
 For a permanent change, edit the diagnostic's named policy or inline Binding.
-For a [review client proposal](../build/agents.md#switching), repeat its client flag on later reviews.
+For unpinned ACP slots, see [one-review selection and remembered preferences](../build/agents.md#switching).
 Preserve turn limits and choose model or retention changes deliberately.
 
 Recovery advice adds neither networking permission nor authority approval.
@@ -396,9 +397,12 @@ Do not delete project state or repeat the command to bypass unresolved work.
 
 #### Applications with a saved ticket
 
-If the task record already exists, recover that task before deciding whether to start different work.
-If `AttemptClientError.uncertain` is true, use the recorded ticket without automatically submitting a new request.
-The [application tutorial](../start/application.md#recover-after-interruption) shows how to read a saved task.
+Read the ticket from the durable task record, `result.recovery.ticket` or
+`AttemptClientError.recovery?.ticket`.
+When `AttemptClientError.uncertain` is true, inspect the original attempt.
+The client also preserves any known terminal and cleanup observation when
+delivery of the retained output fails.
+The [application tutorial](../start/application.md#recover-after-interruption) explains when to save a durable task.
 
 Use the original prepared ticket through `@jigging/jig/client` or `jig attempt`:
 

@@ -57,6 +57,7 @@ export interface PrivateRetainedProjectOptions {
   readonly storeRoot: PrivateFileLocation
   readonly evaluator: PrivateAuthorEvaluatorOptions
   readonly agentOverride?: NativeAcpClient
+  readonly agentPreference?: NativeAcpClient
   readonly onAgentSelection?: () => Promise<NativeAcpClient | undefined>
 }
 
@@ -66,6 +67,7 @@ export interface PrivateRetainedOpenedProjectOptions {
   readonly storeRoot: PrivateFileLocation
   readonly evaluator: PrivateAuthorEvaluatorOptions
   readonly agentOverride?: NativeAcpClient
+  readonly agentPreference?: NativeAcpClient
   readonly onAgentSelection?: () => Promise<NativeAcpClient | undefined>
   readonly prepareFlow?: PrepareCapturedFlow
   readonly reviewEvaluation?: (
@@ -86,6 +88,7 @@ export interface RetainedBindingDeclaration {
 export interface PrivateRetainedPackageProject {
   readonly captureDigest: string
   readonly agentOverride?: NativeAcpClient
+  readonly usedAgentPreference?: true
   readonly root: {
     readonly device: string
     readonly inode: string
@@ -330,18 +333,19 @@ export async function withRetainedOpenedPackageProject<T>(
       })),
     }
     let selectedAgent = options.agentOverride
+    let usedAgentPreference = false
     let linked: PackageProjectValue
     try {
       linked = linkPackageProject(linkInput, PRIVATE_ACTIVATION_TARGET_LIMIT, selectedAgent)
     } catch (error) {
       if (
         selectedAgent !== undefined ||
-        options.onAgentSelection === undefined ||
         !(error instanceof CheckError) ||
         error.code !== 'PROJECT_AGENT_SELECTION_REQUIRED'
       )
         throw error
-      const chosen = await options.onAgentSelection()
+      const chosen = options.agentPreference ?? (await options.onAgentSelection?.())
+      usedAgentPreference = options.agentPreference !== undefined
       signal?.throwIfAborted()
       if (chosen === undefined) throw error
       if (!['codex', 'claude'].includes(chosen))
@@ -391,6 +395,7 @@ export async function withRetainedOpenedPackageProject<T>(
     })
     const value = Object.freeze({
       captureDigest,
+      ...(usedAgentPreference ? { usedAgentPreference: true as const } : {}),
       ...(selectedAgent === undefined ? {} : { agentOverride: selectedAgent }),
       root: rootIdentity,
       declarationArtifact,

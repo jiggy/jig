@@ -16,7 +16,8 @@ Start with the setting that matches your task.
 | Startup verification | `--verification` on `run`, `review`, or `inspect`. `JIG_VERIFICATION` for a shell default |
 | Terminal appearance | `JIG_THEME`, `NO_COLOR`, and your terminal environment |
 | Agent client, model, and credentials | Inline policy in an ordinary Agent Binding and operator credentials. See [Agent settings](#agent-settings) |
-| ACP client for one reviewed proposal | `review --agent codex\|claude`. Source stays unchanged and later reviews start from source again |
+| ACP client for one review | `review --agent codex\|claude` |
+| ACP preference across reviews | Export `JIG_AGENT_PREFERENCE=codex` or `JIG_AGENT_PREFERENCE=claude`. Unset it to clear the preference |
 | Flows, Bindings, and application settings | `jig.ts`. See [Project settings](#project-settings) |
 | Dependency preparation count per review | `limits.dependencies.maxPreparations` in `jig.ts`, or `JIG_LIMITS_DEPENDENCIES_MAX_PREPARATIONS`. See [Limits and defaults](./limits.md#override-dependency-preparation-limits) |
 | HTTPS proxy for dependency preparation | Operator environment variable `JIG_DEPENDENCY_HTTPS_PROXY`. See [Dependency preparation proxy](../build/dependencies.md#dependency-preparation-proxy) |
@@ -112,9 +113,10 @@ That guide owns dependency selection, Bindings, grants, and credentials.
 Credentials stay in the operator environment, outside Flow input and package source.
 For client-check failures, use [troubleshooting](./troubleshooting.md#agent-client-check-fails).
 
-Use [client switching](../build/agents.md#switching) for permanent source changes or a
-review-only `--agent` proposal. Exporting credentials alone does not select a
-provider.
+`JIG_AGENT_PREFERENCE` selects a native client for unpinned ACP slots across reviews in your operator environment.
+`--agent` takes precedence for one review. An explicit source pin takes precedence for its slot.
+To revoke the preference, unset it and remove it from any shell startup configuration that sets it.
+Approved Runs keep their exact reviewed client. See [client switching](../build/agents.md#switching).
 
 ## Project settings
 
@@ -150,7 +152,7 @@ significant.
 | `--display MODE` | `run` | Select `auto` (TUI in suitable interactive terminals, ordinary output otherwise), `plain`, `tui`, or `web`. Operator-only |
 | `--json` | `run` | Emit machine-readable JSON or NDJSON even in a terminal. Redirected stdout already uses this format |
 | `--details` | `review` | Include unchanged policy and retained observed setup facts as context. Performs no additional checks |
-| `--agent codex\|claude` | `review` | Propose only the client field in every selected ACP policy before qualification. Source unchanged, no remembered preference |
+| `--agent codex\|claude` | `review` | Select the client for unpinned ACP policies for one review. Takes precedence over `JIG_AGENT_PREFERENCE` |
 | `--yes` | `review` | Approve the displayed revision without an interactive prompt. Does not grant resource-authority changes or resolution-network permission |
 | `--allow-authority-changes` | `review` | Explicitly approve changed resource delegation alongside the revision |
 | `--generate-contracts` | `review` | Compile managed TypeSpec contracts before separate execution approval |

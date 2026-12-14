@@ -62,7 +62,7 @@ export type PrivateResolutionObservedDisposition =
   | {
       readonly state: 'unavailable'
       readonly code: PrivateResolutionUnavailableCode
-      readonly cause?: PrivateRuntimeReadinessCause
+      readonly causes?: readonly PrivateRuntimeReadinessCause[]
       readonly evidenceDigests: readonly string[]
     }
 
@@ -403,7 +403,7 @@ function copyDisposition(
   return Object.freeze({
     state: 'unavailable' as const,
     code: disposition.code,
-    ...(disposition.cause === undefined ? {} : { cause: disposition.cause }),
+    ...(disposition.causes === undefined ? {} : { causes: disposition.causes }),
     evidenceDigests: disposition.evidenceDigests,
   })
 }
@@ -447,7 +447,7 @@ function semanticDisposition(disposition: PrivateResolutionObservedDisposition):
     : {
         state: 'unavailable',
         code: disposition.code,
-        ...(disposition.cause === undefined ? {} : { cause: disposition.cause }),
+        ...(disposition.causes === undefined ? {} : { causes: disposition.causes }),
         evidenceDigests: disposition.evidenceDigests,
       }
 }

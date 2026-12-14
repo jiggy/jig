@@ -40,7 +40,7 @@ export function invocationGuide(snapshot: JsonValue): string {
   const item = record(snapshot)
   const origin =
     typeof item.agentOverride === 'string'
-      ? `Approved Agent choice: --agent ${JSON.stringify(item.agentOverride)}. Retained effective clients run with this revision. A new bare review uses source choices.\n\n`
+      ? `Approved Agent choice: ${JSON.stringify(item.agentOverride)}. Runs use this revision’s exact clients. Future reviews use their own selection or the operator preference.\n\n`
       : ''
   if (typeof item.target !== 'string') {
     const targets = approvedTargets(snapshot)

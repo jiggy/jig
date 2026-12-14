@@ -7,13 +7,14 @@ import {
   type PrivateAcpReadOnlyMount,
   verifyPrivateAcpAgentFileDigests,
 } from './acp-agent-provider.js'
-import { PrivateAcpSetupError } from './acp-setup-diagnostics.js'
+import { markExpectedAcpRefusal, PrivateAcpSetupError } from './acp-setup-diagnostics.js'
 import { privateInstallationFileDigest } from './installation-verification.js'
 import {
   privateMacosCurrentProcessIdentity,
   privateMacosDeploymentVersion,
 } from './macos-process-controls.js'
 import { privateNativeAgentSupportResolver } from './native-agent-executable.js'
+import type { PrivateNativeAgentRuntimeInspection } from './native-agent-runtime.js'
 
 interface MachO {
   readonly executable: boolean
@@ -30,11 +31,7 @@ interface MachO {
 export async function inspectPrivateMacosAgentRuntime(
   executable: string,
   projectDirectory: string = process.cwd(),
-): Promise<{
-  readonly pathPrefix: string
-  readonly mounts: readonly PrivateAcpReadOnlyMount[]
-  readonly verifyProvider: (provider: PrivateAcpAgentProvider) => void
-}> {
+): Promise<PrivateNativeAgentRuntimeInspection> {
   privateMacosCurrentProcessIdentity()
   const outsideProject = await privateNativeAgentSupportResolver(projectDirectory)
   requirePath(executable)
@@ -43,12 +40,17 @@ export async function inspectPrivateMacosAgentRuntime(
   const inspected = new Set<string>()
   const loaded = new Map<string, string>()
   const digests = new Map<string, string>()
+  const modes = new Map<string, number>()
+  const resolutions = new Map<string, string | undefined>()
 
-  async function locate(path: string): Promise<string | undefined> {
+  async function locate(
+    path: string,
+    resolveSupport = outsideProject,
+  ): Promise<string | undefined> {
     requirePath(path, false)
     if (normalize(path) === path && privateMacosCachedLibrary(path)) return path
     try {
-      const source = await outsideProject(path)
+      const source = await resolveSupport(path)
       if (source === undefined) throw new Error('native Agent runtime enters the project')
       return source
     } catch (error) {
@@ -69,6 +71,7 @@ export async function inspectPrivateMacosAgentRuntime(
       (isMain && (information.mode & 0o111) === 0)
     )
       throw new Error('native Agent runtime file is invalid')
+    modes.set(path, information.mode)
     inspected.add(path)
     if (!isMain)
       mounts.set(path, Object.freeze({ source: path, destination: path, role: 'support' }))
@@ -109,11 +112,14 @@ export async function inspectPrivateMacosAgentRuntime(
       let found: string | undefined
       for (const candidate of candidates) {
         found = await locate(candidate)
+        if (resolutions.has(candidate) && resolutions.get(candidate) !== found)
+          throw new Error('native Agent library resolution changed')
+        resolutions.set(candidate, found)
         if (found !== undefined) break
       }
       if (found === undefined) {
         if (dependency.weak) continue
-        throw new Error('native Agent shared library is unavailable')
+        throw markExpectedAcpRefusal(new PrivateAcpSetupError('installation'))
       }
       if (name.startsWith('@rpath/')) loaded.set(name, found)
       dependencies.push(found)
@@ -126,6 +132,16 @@ export async function inspectPrivateMacosAgentRuntime(
     mounts: Object.freeze([...mounts.values()]),
     verifyProvider: (provider: PrivateAcpAgentProvider) =>
       verifyPrivateAcpAgentFileDigests(provider, digests),
+    async revalidateResolution() {
+      if ((await realpath(executable)) !== main) throw new Error('native Agent executable changed')
+      for (const [path, mode] of modes)
+        if ((await lstat(path)).mode !== mode)
+          throw new Error('native Agent runtime file mode changed')
+      const resolveSupport = await privateNativeAgentSupportResolver(projectDirectory)
+      for (const [candidate, source] of resolutions)
+        if ((await locate(candidate, resolveSupport)) !== source)
+          throw new Error('native Agent library resolution changed')
+    },
   })
 }
 

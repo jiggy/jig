@@ -1,3 +1,4 @@
+import { ProjectAdministrationError } from '../administration/project.js'
 import type { NativeAcpClient } from '../project/grants.js'
 import { DEPENDENCY_PREPARATION_LIMIT_POLICY } from '../project/limits.js'
 import type { PrivateInspectionEnvironmentCheck } from './activation-admission-store.js'
@@ -18,6 +19,7 @@ import { PrivateMacosBackend } from './macos-native-backend.js'
 import { openPrivateAcpResources } from './private-acp-resources.js'
 import { privateDetectedAgentAlternatives } from './project-resource-qualification.js'
 import type { PrivateProjectSessionHost } from './project-session-controller.js'
+import { PRIVATE_AGENT_PREFERENCE_ENV } from './review-agent-setup.js'
 import { PRIVATE_DEFAULT_ROOT_RUN_TIMEOUT_MS } from './root-run-timeout-policy.js'
 
 /** Read-only comparison against the same resource-aware identity used by planning. */
@@ -84,6 +86,15 @@ export async function openPrivateInstalledBunHost(
       ),
     ),
     runTimeoutMs: PRIVATE_DEFAULT_ROOT_RUN_TIMEOUT_MS,
+    readAgentPreference: () => {
+      const preference = operatorEnvironment[PRIVATE_AGENT_PREFERENCE_ENV]
+      if (preference === undefined || preference === 'codex' || preference === 'claude')
+        return preference
+      throw new ProjectAdministrationError(
+        'INVALID_REQUEST',
+        `${PRIVATE_AGENT_PREFERENCE_ENV} must be codex or claude. Unset it to clear your Agent preference.`,
+      )
+    },
     detectAgentAlternatives: (selected: readonly NativeAcpClient[]) =>
       privateDetectedAgentAlternatives(operatorEnvironment, projectDirectory, selected),
     acpResources: openPrivateAcpResources(

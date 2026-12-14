@@ -323,10 +323,14 @@ resource kind. These slots use the ordinary execution capacity.
 [Grants](grants.md) owns capture limits and explicit authority approval.
 
 Parent permissions are never inherited. A simple ACP policy needs no separate
-grant file. The review-only `--agent` argument can propose another client
-across selected ACP policies while preserving the source declarations.
-[Project policy](project-policy.md#review-client-selection) defines its retained
-meaning and refusal rules. It adds no Binding field or Run override.
+grant file. The operator can choose the client for unpinned ACP policies during review.
+An explicit `--agent` takes precedence over `JIG_AGENT_PREFERENCE`.
+The selection leaves the source declarations unchanged.
+[Project policy](project-policy.md#review-client-selection) defines its retained meaning.
+
+Planning shows exact target availability before approval.
+Known ACP prerequisite failures block the affected targets and their selected dependents.
+Independent ready targets remain usable under the same approved generation.
 
 `attachments` optionally binds declared read attachments to project-relative
 directories, for example `attachments: { decoder: "./tools/base64" }`.

@@ -196,33 +196,25 @@ Version metadata is checked before evaluation and reverified before capture comp
 
 ### project-resource-qualification
 
-- `project-resource-qualification.ts` qualifies exact selected ACP grants before
-  avoidable execution preparation, then propagates refusal through captured Flow
-  routes. It never chooses a substitute. `resource-qualification-evidence.ts`
-  binds closed client/slot causes to exact requests, policies and unavailable
-  child dispositions. Admission checks the witness and refuses ready parents of
-  unavailable children. A closed display diagnostic is not expected-refusal
-  provenance: direct known predicates may mark it, wrappers default to fatal.
-  Abort, corruption, arbitrary I/O, owner faults and unconfirmed cleanup cannot
-  become per-target availability.
+- `project-resource-qualification.ts` checks selected ACP grants across the
+  captured targets before execution preparation. It continues after individually
+  observed prerequisite refusals and propagates them through exact Flow edges.
+  `resource-qualification-evidence.ts` binds ordered slot causes to the exact
+  request, grant and child dispositions. Admission rejects a ready parent of an
+  unavailable child. A display code alone never supplies refusal provenance.
+  Abort, corruption, arbitrary I/O, owner faults and unconfirmed cleanup are fatal.
 
-  The private `review-agent-setup.ts` report carries at most 1 MiB of read-only
-  policy, captured location and recipient facts, with omitted counts and a
-  reserved primary blocker. Authoritative typed refusal survives omission of
-  every presentation row. Known rejected executable overrides survive native and
-  Codex error wrapping only as a closed field-name fact. Private qualification
-  uses a WeakSet on current failure objects so persisted readiness causes and
-  evidence identities stay unchanged. Honest ready/default-target facts guide
-  successful non-ACP feature-limited review. Never use them as the ACP gate.
+  The private `review-agent-setup.ts` report carries up to 1 MiB of captured
+  location, recipient and setup facts. It discloses omissions and retains a
+  primary cause. A WeakSet tracks current-only rejected override names, outside
+  persisted qualification evidence. The CLI shows setup facts and availability
+  before approval. An unchanged review can show setup guidance after confirmed
+  close. CLI and SDK planning share the same retained dispositions.
 
-  No source-edit bytes, root edit identity, publication owner or correction loop
-  belongs in this report. `project-session-controller.ts` invokes
-  `onAgentReadiness` after selected-resource qualification and before avoidable
-  target execution preparation. The CLI throws its private
-  `ProjectAdministrationError` with fixed `JIG_REVIEW_AGENT_UNAVAILABLE` marker
-  here and catches only that typed marker with observed ACP refusal. SDK
-  plan/apply semantics stay unchanged. Arbitrary failures and cleanup
-  uncertainty keep their own diagnostics.
+  The installed host captures `JIG_AGENT_PREFERENCE` from the operator environment.
+  Source pins and explicit one-review selections take precedence. Review
+  retains the exact effective client. Neither the lock nor past approval supplies
+  a preference. Launch uses retained client selections and fresh authority.
 
 ## Local Contracts
 
@@ -562,6 +554,6 @@ Version metadata is checked before evaluation and reverified before capture comp
 - Run the directly corresponding `packages/jig/test/` files, then
   `bun test packages/jig`. Resource qualification and CLI setup/approval tests
   verify fail-fast typed refusal independent of bounded diagnostics and
-  unchanged SDK target readiness. Project linking/capture and lock tests verify
+  shared CLI and SDK target readiness. Project linking/capture and lock tests verify
   all-selected client construction, preserved source/other policy, capture
   identity and strict retained `agentOverride` origin.

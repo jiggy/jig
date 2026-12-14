@@ -230,6 +230,12 @@ Readiness records distinguish omitted source clients from explicit pins.
   import ambient loader variables. Each native launcher removes Bun's private
   loader override before starting its client.
 
+  Static inspection can share verified native runtime metadata for the same
+  executable within one planning or Run operation. Before reuse, recheck
+  dependency resolution and the selected paths. Provider construction still
+  binds that evidence to verified bytes and checks each operator configuration.
+  New Plans and root Runs start with fresh resource owners.
+
 ## Work Guidance
 
 - A provider adapter may narrow common Agent authority, never widen it.

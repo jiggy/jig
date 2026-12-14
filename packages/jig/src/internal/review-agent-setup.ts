@@ -4,6 +4,8 @@ import type { RunTargetIdentity } from '../project/package-project.js'
 
 export type { PrivateAgentSourceLocation } from '../project/agent-source-location.js'
 
+export const PRIVATE_AGENT_PREFERENCE_ENV = 'JIG_AGENT_PREFERENCE'
+
 export interface PrivateAgentGrantRecipient {
   readonly binding: string
   readonly declaration: string
@@ -24,6 +26,7 @@ export interface PrivateAgentReadinessIssue {
   readonly client: NativeAcpClient
   readonly sourceClient: NativeAcpClient | 'default'
   readonly override?: NativeAcpClient
+  readonly usedPreference?: true
   readonly policy: AcpGrant
   readonly code: string
   readonly rejectedOverride?: 'CODEX_PATH' | 'CLAUDE_PATH'
@@ -35,8 +38,10 @@ export interface PrivateAgentReadinessIssue {
 
 /** Private bounded observed facts, never a Plan result, source editor, or authority. */
 export interface PrivateAgentReadinessReport {
-  /** The CLI refusal decision survives omission of every presentation row. */
+  /** The availability facts survive omission of every presentation row. */
   readonly selectedAcpUnavailable: boolean
+  readonly preference?: NativeAcpClient
+  readonly usedPreference?: true
   readonly readyTargets?: number
   readonly unavailableTargets?: number
   readonly entrypoint?: {

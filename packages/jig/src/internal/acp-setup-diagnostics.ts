@@ -86,6 +86,21 @@ export function acpSetupCode(client: Client, stage: AcpSetupStage): string {
   return `PROJECT_ACP_${client.toUpperCase()}_${stage.toUpperCase().replaceAll('-', '_')}`
 }
 
+// Only these stages currently have a directly observed prerequisite predicate.
+const expectedStages = [
+  'executable',
+  'installation',
+  'mount-conflict',
+  'sandbox',
+  'login',
+  'login-layout',
+  'api',
+  'model',
+] as const
+export function isExpectedAcpSetupCode(client: Client, code: string): boolean {
+  return expectedStages.some((stage) => acpSetupCode(client, stage) === code)
+}
+
 /** Closed causes, never native exception text or environment values. */
 export const ACP_SETUP_CAUSES: Readonly<Record<string, string>> = Object.freeze(
   Object.fromEntries(

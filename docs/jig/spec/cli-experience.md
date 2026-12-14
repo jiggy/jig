@@ -897,18 +897,15 @@ Agent configuration. Existing destinations are never overwritten.
 
 ### Review client selection
 
-The ordinary ACP source policy omits `client`. During interactive `jig review`,
-Jig asks the operator to choose `codex` or `claude` when at least
-one selected ACP resource has no pinned client. A previous approved choice
-may be displayed as a suggested answer. It must be explicitly accepted.
-Declining or interrupting the prompt records no new approval.
+The ordinary ACP source policy omits `client`.
+If a selected ACP slot is unpinned, Jig uses the operator's `JIG_AGENT_PREFERENCE` or prompts during interactive review.
+Declining or interrupting the prompt preserves prior approval.
 
-`jig review --agent codex|claude` supplies that choice without prompting.
-Noninteractive reviews and `--yes` must supply the operand if an unpinned
-ACP resource is selected. Otherwise review refuses with
-`PROJECT_AGENT_SELECTION_REQUIRED` and the affected Binding slot.
-When all selected clients are already pinned, a matching `--agent` is an inert
-confirmation. Mismatched pinned clients cannot be overridden.
+`jig review --agent codex|claude` supplies the choice for one review and overrides the preference.
+Noninteractive reviews and `--yes` require that operand or preference for unpinned ACP slots.
+With neither setting, the diagnostic is `PROJECT_AGENT_SELECTION_REQUIRED` at the affected Binding slot.
+If all selected clients are pinned, a matching `--agent` is an inert confirmation.
+The environment preference applies only to unpinned slots.
 
 The choice changes only the client of unpinned selected ACP policies.
 Explicitly pinned clients, models and native retention requirements remain
@@ -919,44 +916,30 @@ choice made through the prompt. The source closure is never rewritten.
 The operator-selected default and every exact effective client become part
 of the reviewed lock and approval identity. Different pinned Agents may coexist
 with the default. Runs use those concrete admitted clients and never substitute
-another Agent automatically. A later review needs its own selection, even when
-the prior approval has the same client. Ordinary authorization, cancellation,
-resolution-network restrictions and failure reporting remain in effect.
+another Agent automatically. The CLI indicates when a review uses the operator preference.
+
+Unset `JIG_AGENT_PREFERENCE` to revoke the preference for future reviews.
+Regular revision approval, authority approval, and resolution-network rules still apply.
 [Project policy](project-policy.md#review-client-selection) owns exact linking
 and lock semantics.
 
 ### Agent setup during review
 
-Any observed typed prerequisite refusal for a selected ACP resource stops CLI
-review after resource qualification and before avoidable target execution
-preparation, apply or an otherwise unchanged success. The same refusal
-applies to interactive, noninteractive, redirected and `--yes` use, even when
-unrelated code targets are ready or an input might avoid a selected Agent branch.
-An unselected missing client does not block review. Installation and credentials
-never break provider ties. SDK per-target readiness and selected-route
-propagation remain intact; the CLI decision does not make unrelated feature
-qualification failures fatal. Arbitrary failures, interruption, integrity faults
-and unconfirmed cleanup retain their existing fatal behavior.
+A known prerequisite refusal blocks the affected target and its exact selected dependents.
+Independent targets stay ready. Review shows target availability, including the default, before asking for approval.
+The same rules apply to interactive, noninteractive, redirected, and `--yes` invocations.
+A saturated setup report cannot erase retained unavailability.
+Integrity faults, arbitrary errors, interruption, and uncertain cleanup still fail review.
 
-Retain the authoritative typed qualification cause independently of bounded
-presentation. An incomplete, absent or saturated issue report cannot permit
-approval. Do not substitute a generic unavailable-target count for an ACP cause.
+Review may prepare dependencies or generate requested contracts before approval.
+No Flow or model call starts. No ACP policy is rewritten.
+The normal approval decision applies to the complete proposed generation.
 
-State that the selected Agent prerequisite stopped project review. Detailed
-output explains that a ready code entrypoint does not bypass it. Do not claim
-that skipped or remaining checks completed. Prior admission remains unchanged
-and never bypasses current Run admission or environment checks. No Flow or model
-call starts.
-
-Review may already have prepared dependencies or written outputs explicitly
-requested with `--generate-contracts`. No new approval or automatic ACP policy
-edit occurs. Other review work may have occurred.
-
-The ordinary error leads with the selected client's known cause and captured
-policy location. Inline policies identify their Binding file and slot. Named
-policies identify their JSON file and compactly list affected recipients.
-Computed or unknown locations retain their uncertainty. An explicit client
-override distinguishes the effective client from the source client.
+Report the selected client's known cause and captured policy location.
+Inline policies identify their Binding file and slot.
+Named policies identify their JSON file and list affected recipients within the output limit.
+Computed or unknown locations retain their uncertainty.
+Distinguish the source client from a client supplied for one review or by the operator preference.
 
 Show a short selected-client repair and a complete retry command. For executable
 failures, an unpinned policy without retention may also show commands for detected
@@ -980,14 +963,15 @@ setup causes receive their own repair. Unknown failures retain uncertainty.
 Model pins and retention restrictions remain visible when they prevent a suggested
 client switch.
 
-Retain the diagnostic code, unavailable-setup exit 2, unchanged prior approval,
-and absence of Flow or model execution. Put recovery before report accounting.
+Retain the diagnostic code and use the ordinary review exit status.
+A successful approval can include unavailable targets.
+Declining approval preserves the prior generation.
 Compact output discloses known omissions and unfinished checks. Point to
 `--details` for source provenance, full recipient context, installation rules,
 manual source edits and complete retained report accounting. Detailed output
 preserves model, retention and turn-limit guidance when relevant.
 
-Use red for the failure heading and amber for the unavailable Agent cause.
+Use red for the Agent setup heading and amber for the unavailable Agent cause.
 Emphasize action headings and apply ordinary command syntax colours.
 Locations, diagnostic codes and the details hint are secondary. Colour never
 implies an alternative is ready. Plain, redirected and colour-disabled output
@@ -1005,14 +989,16 @@ selection span and allowlisted policy facts, escaped and clipped as literal data
 Do not expose unrelated policy, raw private errors or credentials. The next review
 captures an edit afresh.
 
-Group observed issues by actual policy/selection, not solely by client. Avoid
-repeating all transitive targets. Qualification may stop at its first failing
-slot per target; identify incomplete checks without a second qualification pass
-solely to exhaust possible failures. Large affected sets use bounded summaries
+Group observed issues by actual source policy and diagnostic.
+Keep checking other selected ACP slots after a known refusal.
+Within one slot, later checks may depend on the missing prerequisite.
+Disclose omitted details and feature-blocked slots without a second qualification pass
+solely to exhaust possible failures.
+
+Large affected sets use bounded summaries
 with known omitted counts and the existing `--details` route. Details expands
 retained observed facts, performs no new checks and cannot recover discarded
-facts. Both views disclose their bounds; preserve the primary blocker under
-output saturation. Human output remains actionable without color and when
+facts. Both views disclose their bounds and preserve the primary blocker. Human output remains actionable without color and when
 redirected.
 
 No interactive Keep/Cancel/Update-client chooser, automatic source correction,

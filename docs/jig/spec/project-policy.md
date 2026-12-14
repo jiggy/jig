@@ -218,22 +218,16 @@ A Flow is a direct Run target only when it:
 
 Direct eligibility is structural. Host execution support is planned
 separately, so an eligible target can still be unavailable on this host.
-SDK planning represents a recognized ACP prerequisite refusal as selected-target
-unavailability and propagates it through the exact selected Flow routes, including
-mixed implementations whose particular input might avoid the Agent branch.
-Unrelated targets retain their own readiness. CLI `jig review` nevertheless
-refuses the complete review on any observed typed selected ACP prerequisite,
-before apply or otherwise unchanged success; it does not approve the ready
-subset. This CLI policy leaves SDK per-target plan/apply semantics intact and
-does not broaden refusal to unrelated feature qualification failures.
-There is no alternate-client fallback.
-Refusal retains a closed client/slot cause bound to the captured request and
-policy, or an exact selected dependency cause bound to that child's retained
-refusal. Admission validates this evidence and cannot admit a ready parent of an
-unavailable child. Arbitrary errors, interrupted qualification, integrity faults
-and unconfirmed cleanup fail planning rather than becoming optional availability.
-Installing a missing client does not change a retained unavailable target; a new
-exact review must qualify and approve it.
+CLI review and SDK planning mark a target unavailable when a selected ACP prerequisite fails.
+Unavailability follows every exact selected Flow route.
+This includes mixed routes where particular inputs might avoid the Agent branch.
+Independent ready targets remain usable after ordinary approval of the complete generation.
+
+Jig retains closed causes for each observed refused ACP slot and each affected dependency edge.
+The evidence binds the causes to the exact request, policies, and retained child refusals.
+Admission verifies this evidence and rejects a ready parent of an unavailable child.
+Interrupted qualification, integrity faults, arbitrary errors, and unconfirmed cleanup fail planning.
+Jig never selects an alternate client automatically.
 
 An unsatisfied requirement, including an incompatible ordinary default, removes
 the automatic direct target; the package can still be configured through a
@@ -900,9 +894,7 @@ One planning attempt:
 4. links packages, settings, resolved defaults, exact slots, and the complete
    direct-Flow and Binding target graph, applying an explicit review client
    selection to selected normalized ACP policies when requested;
-5. qualifies the selected graph and effective resource policies; CLI review
-   stops on an observed typed selected ACP prerequisite before avoidable target
-   execution preparation, while SDK planning retains per-target readiness;
+5. qualifies the selected resources and propagates unavailability through affected targets.
 6. selects exact installed-host recipes for ready targets and derives the
    complete portable lock; and
 7. publishes one retained candidate and human-readable review.
@@ -913,18 +905,20 @@ exercise explicitly granted resolution networking before final approval.
 It does not mutate user source or the visible lock, admit execution authority,
 or run package code.
 
-SDK planning retains closed expected ACP prerequisite refusals as per-target
-unavailability, as defined above. Other unsupported recipe failures,
-interrupted qualification, integrity faults and unconfirmed cleanup fail
-planning with no applicable Plan. Missing or invalid native configuration
-supplies its known `PROJECT_ACP_<CLIENT>_<STAGE>` cause, or
-`PROJECT_ACP_UNAVAILABLE` when unclassified. The CLI stops the complete review
-on an observed typed selected ACP prerequisite before apply or otherwise
-unchanged success, independently of report truncation.
+Review checks independent ACP slots after a known setup refusal.
+A check may stop at the first unmet prerequisite within a slot.
+Jig may omit resource checks on targets already unavailable for missing features and discloses that omission.
+A known prerequisite failure uses `PROJECT_ACP_<CLIENT>_<STAGE>`.
 
-It identifies the captured policy selection with verified locations or an
-honest Binding/slot fallback. It does not label a provider's executable Flow
-as the client declaration. Failure preserves the previous complete admission.
+An unclassified client error uses `PROJECT_ACP_UNAVAILABLE` and fails the plan.
+Other unsupported recipe failures also prevent a Plan.
+
+Review identifies the captured policy with a verified location or the Binding and slot.
+It shows the proposed availability before approval and preserves prior admission if approval fails.
+Qualification can reuse verified static installation evidence within one operation.
+The host checks relevant installation paths and bytes under the current verification policy.
+It separately validates each distinct operator configuration and revalidates launch authority.
+
 Failure to prepare dependencies includes `PACKAGE_BUN_PREPARATION_FAILED` and
 its project-relative `package.json` location.
 An invalid preparation proxy reports `PACKAGE_BUN_PROXY_INVALID` at the affected manifest.
@@ -995,14 +989,19 @@ meaning without admitting it.
 An ACP grant with omitted `client` requests the operator's native Agent.
 It may specify `maxTurns` and an exact `reasoningEffort`. A vendor model,
 `authProfile` or `retainSessions` requires an explicit client pin.
-An explicit selection takes precedence over the review default.
+An explicit source pin takes precedence.
 
-After capturing and validating source, Jig links the candidate. If a bound
-ACP resource lacks a client, interactive review asks the operator for
-`codex` or `claude`. A previous approved choice may be suggested,
-but is not silently reused. Declining the prompt leaves approval unchanged.
-Noninteractive review and `--yes` must supply `--agent codex|claude`
-or receive `PROJECT_AGENT_SELECTION_REQUIRED` at the Binding slot.
+After validating source, Jig links the candidate.
+An unpinned ACP resource uses the explicit review operand or the operator's `JIG_AGENT_PREFERENCE`.
+With neither, the terminal prompts for `codex` or `claude`.
+Noninteractive review and `--yes` require one of these explicit settings.
+If both are absent, Jig reports `PROJECT_AGENT_SELECTION_REQUIRED` at the Binding slot.
+Declining the prompt leaves approval unchanged.
+
+The environment variable accepts `codex` or `claude`.
+The operator can export it for later reviews and unset it to revoke the preference.
+Jig displays its use and does not infer a preference from any earlier approval.
+A one-review `--agent` takes precedence over the environment variable.
 
 The choice binds only existing unpinned ACP grant routes. Optional recovery
 slots without a binding remain unbound and gain no authority. Explicitly
@@ -1035,16 +1034,16 @@ nor model execution by itself.
   routes for direct Flows;
 - Binding package choices, settings, and effective slots;
 - resolved effective slot grant policies;
-- optional `agentOverride` recording an explicit review-client selection; and
+- optional `agentOverride` recording an operator choice used in this review.
 - reviewed attachment source paths, tree digests and file manifests.
 
 Lock slot values are closed target identities: `{ "kind": "flow", "path":
 "flows/research" }` or `{ "kind": "binding", "id": "critic" }`,
 or resolved grants `{ "kind": "grant", "policy": { ... }, "name": "optional-name" }`. The lock
 retains the selected Binding's configuration in its own Binding entry. Optional
-top-level `agentOverride` is reviewed origin, not a default for later reviews;
-the strict lock decoder requires at least one selected ACP slot and agreement
-of every selected ACP slot with that client.
+top-level `agentOverride` records the reviewed choice.
+The strict lock decoder requires at least one effective ACP policy to match it.
+Other pins may use different clients. Later reviews obtain their choice from the operator.
 
 Only a package with `directRun: true` may contain `slots`. This optional map
 is present only when nonempty and contains only Flow or Binding identities
@@ -1635,17 +1634,14 @@ The direct-alpha project implementation must prove at least:
     receive no defaults. Review retains effective direct-Flow and Binding
     routes, rejects invalid or over-deep graphs, and source edits cannot
     change an admitted Run's implementation or authority.
-19. CLI review refuses every observed typed selected ACP prerequisite before apply
-    or unchanged success, even with ready code targets, `--yes`, redirected output
-    or a saturated issue report. It retains prior complete approval and SDK
-    per-target readiness, starts no Flow/model call, and never rewrites ACP source.
-20. Explicit review client selection changes only `client` in all selected normalized
-    ACP policies before qualification; source, other fields and authority checks
-    remain intact. Candidate/capture identity, lock, recipes and inspection agree
-    on effective policy and retained origin. Pinned cross-client models,
-    incompatible retention and zero selected ACP policies refuse atomically.
-    A same-client choice qualifies; later bare review uses source again, and a
-    failed later review retains the earlier code and client together.
+19. CLI review and SDK planning retain one complete generation with independent ready targets.
+    Each observed ACP slot refusal and each affected dependency edge remain visible.
+    Automated approval enforces the same authority requirements.
+    An interrupted check, integrity fault or uncertain cleanup prevents approval.
+20. Explicit one-review client selection takes precedence over the operator's revocable preference for unpinned ACP policies.
+    Source pins and optional unbound slots remain intact.
+    Candidate identity, lock, recipes, and inspection agree on effective policy.
+    A failed later review preserves the earlier code and client together.
 21. Explicit mounted workspace roots preserve declared membership and bounded
     capture. Unselected crossings, unsupported interior mounts, links and root
     substitution refuse with safe diagnostics. Capture and freshness use the

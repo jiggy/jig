@@ -82,7 +82,7 @@ import {
   revalidatePrivateInstalledBunSupport,
 } from './installed-bun-support.js'
 import { type PackageArtifactRef, publishCapturedPackage } from './package-artifact-store.js'
-import type { PrivateAcpResources } from './private-acp-resources.js'
+import { freshPrivateAcpResources, type PrivateAcpResources } from './private-acp-resources.js'
 import { privateProfileSpan } from './private-profile.js'
 import { normalizePrivateRetainedProjectEvaluation } from './project-evaluation-retention.js'
 import { reviewPrivateProjectEvaluation } from './project-evaluation-review.js'
@@ -126,6 +126,7 @@ export interface PrivateProjectSessionHost {
   readonly allowResolutionNetwork?: boolean
   readonly onAgentReadiness?: (report: PrivateAgentReadinessReport) => void
   readonly agentOverride?: NativeAcpClient
+  readonly readAgentPreference?: () => NativeAcpClient | undefined
   readonly onAgentSelection?: () => Promise<NativeAcpClient | undefined>
   readonly detectAgentAlternatives?: (
     selected: readonly NativeAcpClient[],
@@ -243,7 +244,7 @@ export async function openPrivateProjectSession(input: {
           installedSupport: input.host.installedBunSupport,
           backend: input.host.backend,
           httpGrants: input.host.httpGrants,
-          acpResources: input.host.acpResources,
+          acpResources: freshPrivateAcpResources(input.host.acpResources),
           ...(input.host.files === undefined ? {} : { files: input.host.files }),
           ...(input.host.channelOutput === undefined
             ? {}
@@ -421,6 +422,8 @@ function createSession(
       let preparationBudget: PrivateBunPreparationBudget | undefined
       let dependencyPolicy: PrivateResolvedDependencyPreparationLimits | undefined
       try {
+        const agentPreference =
+          host.agentOverride === undefined ? host.readAgentPreference?.() : undefined
         const sourceRoots =
           host.sourceRoots === undefined ? undefined : Object.freeze([...host.sourceRoots])
         let operatorLimits: ReturnType<typeof capturePrivateDependencyPreparationLimitEnvironment>
@@ -508,7 +511,7 @@ function createSession(
           }
           return reviewed
         }
-        const { candidate, recipes } = await withRetainedOpenedPackageProject(
+        const { candidate, recipes, usedPreference } = await withRetainedOpenedPackageProject(
           {
             projectRoot: owner.root,
             storeRoot: packageStoreRoot,
@@ -526,6 +529,7 @@ function createSession(
               }
             },
             ...(host.agentOverride === undefined ? {} : { agentOverride: host.agentOverride }),
+            ...(agentPreference === undefined ? {} : { agentPreference }),
             ...(host.onAgentSelection === undefined
               ? {}
               : { onAgentSelection: host.onAgentSelection }),
@@ -641,9 +645,10 @@ function createSession(
               aggregate.bindings.map((binding) => [binding.id, binding.sourcePath]),
             )
             const featureFailures = privateProjectFeatureFailures(aggregate.linked)
+            const acpResources = freshPrivateAcpResources(host.acpResources)
             const resourceFailures = await qualifyPrivateProjectAcpResources({
               requests,
-              resources: host.acpResources,
+              resources: acpResources,
               installedSupport: host.installedBunSupport,
               featureFailures,
               signal: budget.signal,
@@ -655,13 +660,17 @@ function createSession(
               },
             })
             if (host.onAgentReadiness) {
-              const missing = [...resourceFailures.values()].flatMap(({ cause }) =>
-                cause.kind === 'acp' && cause.diagnostic.endsWith('_EXECUTABLE')
-                  ? [cause.client]
-                  : [],
-              )
+              const missing = new Set<NativeAcpClient>()
+              for (const { causes } of resourceFailures.values()) {
+                for (const cause of causes) {
+                  if (cause.kind === 'acp' && cause.diagnostic.endsWith('_EXECUTABLE'))
+                    missing.add(cause.client)
+                }
+              }
               const alternatives =
-                missing.length === 0 ? [] : ((await host.detectAgentAlternatives?.(missing)) ?? [])
+                missing.size === 0
+                  ? []
+                  : ((await host.detectAgentAlternatives?.([...missing])) ?? [])
               budget.signal.throwIfAborted()
               host.onAgentReadiness(
                 await privateAgentReadinessReport({
@@ -670,6 +679,7 @@ function createSession(
                   failures: resourceFailures,
                   featureFailures,
                   alternatives,
+                  preference: agentPreference,
                 }),
               )
             }
@@ -775,7 +785,7 @@ function createSession(
               installedSupport: host.installedBunSupport,
               backend: host.backend,
               httpGrants: host.httpGrants,
-              acpResources: host.acpResources,
+              acpResources,
               signal: budget.signal,
             })
             for (const { request, execution } of ready) {
@@ -827,7 +837,10 @@ function createSession(
               npmPreparation?.execution,
             )
             budget.signal.throwIfAborted()
-            return { candidate, recipes }
+            const usedPreference = aggregate.usedAgentPreference
+              ? aggregate.agentOverride
+              : undefined
+            return { candidate, recipes, usedPreference }
 
             function throwTargetError(error: unknown, request: PrivateActivationRequest): never {
               const target = request.target
@@ -856,7 +869,7 @@ function createSession(
           candidate,
           lockMode: request.lockMode,
           beforePersistApplicable(applicable): void {
-            review = renderPrivateProjectPlanReview(applicable, undefined, recipes)
+            review = renderPrivateProjectPlanReview(applicable, undefined, recipes, usedPreference)
           },
         })
         budget.signal.throwIfAborted()
