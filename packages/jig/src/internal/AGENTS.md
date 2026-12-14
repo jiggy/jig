@@ -41,6 +41,9 @@ tests use genuine host capture through their own fixture entry.
   catches its operation error. A conclusively cleaned child failure remains
   recoverable with ordinary language handling. No result-acknowledgement ledger.
 
+- Use one verified invocation-local package inspection for child input, channels,
+  and result validation. Keep fresh execution image and launch checks.
+
 - Settled child artifact failures report fixed step and typed reason descriptions.
   Never project raw exceptions or paths. Preserve cancellation, deadlines and fatal cleanup precedence.
   Unknown causes remain unknown. Accepted checkpoints survive artifact refusal.
