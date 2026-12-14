@@ -86,7 +86,7 @@ try {
   assert.match(malformed.stderr, /^Review could not finish\n/)
   assert.match(malformed.stderr, /Location: "flows\/malformed\/FLOW\.meta\.json"\n/)
   assert.match(malformed.stderr, /Next step\n\s+a metadata field has an unsupported shape/)
-  assert.match(malformed.stderr, /Diagnostic code: METADATA_FIELD\n  Category: INVALID_CANDIDATE/)
+  assert.match(malformed.stderr, /Diagnostic code: METADATA_FIELD\n {2}Category: INVALID_CANDIDATE/)
   // A public flow.jig.md help URL is not a protected .jig filesystem path.
   assert.doesNotMatch(malformed.stderr, /(?:^|[\s"/])\.jig(?:[/\s"]|$)|coordinator|sqlite|\/tmp\//i)
   await assert.rejects(stat(join(project, 'jig.lock')), { code: 'ENOENT' })
@@ -141,8 +141,8 @@ try {
     assert.match(unchanged.stdout, /The exact reviewed revision is approved/)
     assert.match(unchanged.stdout, /No Flow was started/)
     assert.match(unchanged.stdout, /Start the application or choose a ready target:/)
-    assert.match(unchanged.stdout, /^  \$ jig run$/m)
-    assert.match(unchanged.stdout, /^  \$ jig run --help$/m)
+    assert.match(unchanged.stdout, /^ {2}\$ jig run$/m)
+    assert.match(unchanged.stdout, /^ {2}\$ jig run --help$/m)
     assert.doesNotMatch(
       unchanged.stdout,
       /Review changes before approval|planDigest|lockDigest|recipeDigest|observationDigest|coordinator|cgroup|bubblewrap/i,
@@ -294,7 +294,7 @@ try {
     120_000,
   )
   assert.match(missingPermission.stderr, /PACKAGE_BUN_RESOLUTION_PERMISSION_REQUIRED/)
-  assert.doesNotMatch(missingPermission.stderr, /Resolving dependencies for/)
+  assert.doesNotMatch(missingPermission.stderr, /Preparing dependencies for/)
   await assert.rejects(stat(join(resolvingProject, 'jig.lock')), { code: 'ENOENT' })
 
   const unapprovedResolution = await run(
@@ -305,9 +305,10 @@ try {
   )
   assert.match(
     unapprovedResolution.stderr,
-    /Scope: Dependency preparation across this review; Runs gain no network access\./,
+    /Permission covers all packages in this review\. It grants no execution approval or Run network access\./,
   )
   assert.match(unapprovedResolution.stderr, /private-network services/)
+  assert.match(unapprovedResolution.stderr, /Preparing dependencies for "flows\/locked-dependency"/)
   assert.match(unapprovedResolution.stderr, /JIG_APPROVAL_REQUIRED/)
   await assert.rejects(stat(join(resolvingProject, 'jig.lock')), { code: 'ENOENT' })
   const grantNotRetained = await run(
@@ -317,6 +318,7 @@ try {
     120_000,
   )
   assert.match(grantNotRetained.stderr, /PACKAGE_BUN_RESOLUTION_PERMISSION_REQUIRED/)
+  assert.doesNotMatch(grantNotRetained.stderr, /Preparing dependencies for/)
 
   const resolved = await run(
     [jig, 'review', resolvingProject, '--allow-resolution-network', '--yes'],
@@ -325,6 +327,7 @@ try {
     120_000,
   )
   assert.match(resolved.stderr, /Warning: Dependency network access allowed/)
+  assert.match(resolved.stderr, /Preparing dependencies for "flows\/locked-dependency"/)
   await assert.rejects(stat(join(resolvingFlow, 'bun.lock')), { code: 'ENOENT' })
   await assert.rejects(stat(join(resolvingFlow, 'node_modules')), { code: 'ENOENT' })
   await assert.rejects(stat(join(resolvingFlow, 'postinstall-ran')), { code: 'ENOENT' })
@@ -350,7 +353,6 @@ try {
   )
   const sourceEdit = await run([jig, 'review', resolvingProject, '--yes'], consumer, [0], 120_000)
   assert.equal(sourceEdit.stderr, '')
-  assert.doesNotMatch(sourceEdit.stdout, /Warning: Dependency network access allowed/)
   const sourceRun = await run(
     [jig, 'run', 'flow:flows/locked-dependency', '--input', JSON.stringify('ada')],
     resolvingProject,
@@ -381,7 +383,7 @@ try {
     120_000,
   )
   assert.match(stale.stderr, /PACKAGE_BUN_LOCK_STALE/)
-  assert.doesNotMatch(stale.stderr, /Resolving dependencies for/)
+  assert.doesNotMatch(stale.stderr, /Preparing dependencies for/)
   assert.equal(await readFile(join(resolvingFlow, 'bun.lock'), 'utf8'), authoredLock)
   assert.equal(await readFile(join(resolvingProject, 'jig.lock'), 'utf8'), admittedLock)
 

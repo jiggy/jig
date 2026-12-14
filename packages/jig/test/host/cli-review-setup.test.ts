@@ -149,17 +149,27 @@ describe.serial('installed review setup with actual configuration evaluation', (
         if (pinned) await addUnavailableAgent(root, true)
         const valid = await command(['review', '--yes', '--allow-authority-changes'], 'claude')
         expect(valid.code, valid.stderr).toBe(0)
-        expect(valid.stdout).toContain(pinned ? '1 ready, 1 unavailable' : 'Review recorded')
+        const readiness = pinned ? '1 ready, 1 unavailable' : '1 ready, 0 unavailable'
+        expect(valid.stdout).toContain(`Targets after approval: ${readiness}.`)
+        expect(valid.stdout).toContain(pinned ? 'Review recorded' : 'Project ready')
+        expect(valid.stdout).toContain('No Flow was started.')
         expect(valid.stderr).not.toContain('ACP runtimes selected')
         expect(valid.stderr + valid.stdout).not.toContain('JIG_AGENT_PREFERENCE')
         const approval = await readFile(join(root, 'jig.lock'))
         const lock = JSON.parse(approval.toString())
         expect(lock.agentOverride).toBeUndefined()
-        if (pinned) expect(lock.bindings.model.slots.native.policy.client).toBe('codex')
+        if (pinned) {
+          expect(lock.bindings.model.slots.native.policy.client).toBe('codex')
+          expect(lock.bindings.model.slots.pinned.policy.client).toBe('claude')
+        }
 
         const invalid = await command(['review', '--yes'], 'invalid-private-preference')
         expect(invalid.code, invalid.stderr).toBe(0)
-        expect(invalid.stdout).toContain('Approval unchanged')
+        expect(invalid.stdout).toStartWith(
+          pinned ? `Approved targets: ${readiness}.` : 'Project ready',
+        )
+        if (pinned) expect(invalid.stdout).toContain('Approval unchanged')
+        expect(invalid.stdout).toContain('No Flow was started.')
         expect(invalid.stderr).not.toContain('ACP runtimes selected')
         expect(invalid.stderr + invalid.stdout).not.toContain('JIG_AGENT_PREFERENCE')
         expect(await readFile(join(root, 'jig.lock'))).toEqual(approval)
