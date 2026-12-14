@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test'
-import { chmod, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
@@ -8,6 +8,8 @@ import {
   ATTEMPT_REQUEST_BYTES,
   type CanonicalRequest,
   createAttemptClient,
+  Jig,
+  type Prepared,
   parseAttemptEnvelope,
   parseAttemptFrame,
 } from '../../src/client.js'
@@ -320,6 +322,196 @@ test('one-shot run needs no persistence callback and adds no alternative lifecyc
   expect(result.role).toBe('owner')
   expect(result.receipt.runId).toBe('original')
   expect(result.observation?.execution).toBe('terminal')
+})
+
+async function applicationClient(scenario: string) {
+  const path = join(directory, scenario)
+  const log = path + '.log'
+  const peer = [
+    '#!' + process.execPath,
+    'const digestModule = ' +
+      JSON.stringify(resolve(import.meta.dir, '../../src/attempt-request-identity.ts')),
+    'const scenario = ' + JSON.stringify(scenario),
+    'const log = ' + JSON.stringify(log),
+    'const digest = ' + JSON.stringify(digest),
+    String.raw`
+const { attemptRequestDigest } = require(digestModule);
+const { createHash } = require('node:crypto');
+const { appendFileSync, readFileSync } = require('node:fs');
+const { createInterface } = require('node:readline');
+const rl = createInterface({input:process.stdin});
+rl.once('line', line => {
+  const { operation, request } = JSON.parse(line);
+  appendFileSync(log, line + '\n');
+  const emit = frame => process.stdout.write(JSON.stringify({protocolVersion:1,operation,...frame})+'\n');
+  const target = 'flow:flows/hello';
+  const ticket = 'private-ticket';
+  const role = scenario === 'observer' ? 'observer' : 'owner';
+  if (operation === 'inspect') {
+    const targets = [{target}];
+    if (scenario === 'ambiguous') targets.push({target:'binding:hello'});
+    emit({event:'result',value:scenario==='unreviewed'?{state:'unreviewed',targets:[]}:{state:'unchecked',approval:digest,targets}});
+  } else if (operation === 'prepare') {
+    emit({event:'result',value:{ticket,canonicalRequest:request,requestDigest:attemptRequestDigest(request),submitBefore:'2026-01-01T00:00:00Z',retainUntil:'2026-01-02T00:00:00Z'}});
+  } else {
+    const submitted = operation === 'submit' ? request : JSON.parse(readFileSync(log, 'utf8').trim().split('\n').at(-2)).request;
+    const receipt = {runId:'original',requestDigest:attemptRequestDigest(submitted.request),acceptedAt:'2026-01-01T00:00:00Z',target,approval:digest,artifactResults:[]};
+    const output = {message:'Hello, Ada!'};
+    const diagnostics = {stderr:'',stderrBytes:0,stderrTruncated:false};
+    const terminal = scenario === 'failed'
+      ? {status:'failed',code:'INVALID_INPUT',message:'reported failure',diagnostics}
+      : {status:'succeeded',outcome:'done',resultDigest:'sha256:'+createHash('sha256').update(JSON.stringify(output)).digest('hex'),diagnostics};
+    const observation = role === 'observer'
+      ? {identity:'accepted',dispatch:'possible',receipt,execution:'running',cleanup:'pending',retained:'unavailable'}
+      : {identity:'accepted',dispatch:terminal.status==='succeeded'?'confirmed':'possible',receipt,execution:'terminal',cleanup:'confirmed',retained:'available',terminal};
+    if (operation === 'submit') {
+      if (scenario === 'approval-race') {
+        emit({event:'error',code:'APPROVAL_CHANGED',message:'approval changed'});
+        return;
+      }
+      emit({event:'accepted',role,receipt});
+      if (scenario === 'owner-lost') process.exit(0);
+      if (role === 'owner') emit({event:'terminal',observation});
+    } else {
+      if (scenario === 'result-lost') process.exit(0);
+      if (scenario === 'wrong-result') receipt.runId = 'other';
+      emit({event:'result',value:{observation,...(observation.terminal?.status==='succeeded'?{output}:{}),artifactResults:[],checkpointInventory:'available',checkpoints:[],checkpoint:{scope:'root',availability:'unavailable',artifactResults:[]}}});
+    }
+  }
+});
+`,
+  ].join('\n')
+  await writeFile(path, peer, { mode: 0o700 })
+  const calls = async () =>
+    (await readFile(log, 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line))
+  return { jig: new Jig({ cwd: directory, executable: path }), calls }
+}
+
+test('Jig resolves the approved short name, pins the approval and returns retained JSON', async () => {
+  const { jig, calls } = await applicationClient('success')
+  const input = { name: 'Ada' }
+  const pending = jig.run('hello', { input })
+  input.name = 'Grace'
+  const result = await pending
+  expect(result.output).toEqual({ message: 'Hello, Ada!' })
+  expect(result.observation).toMatchObject({
+    terminal: { status: 'succeeded', outcome: 'done' },
+    cleanup: 'confirmed',
+  })
+  expect(result.recovery).toMatchObject({
+    ticket: 'private-ticket',
+    receipt: { runId: 'original' },
+  })
+  expect(JSON.stringify(result)).not.toContain('private-ticket')
+  const frames = await calls()
+  expect(frames.map((entry) => entry.operation)).toEqual(['inspect', 'prepare', 'submit', 'result'])
+  const [, prepare, submit, read] = frames
+  expect(prepare.request).toEqual({
+    target: 'flow:flows/hello',
+    expectedApproval: digest,
+    input: { name: 'Ada' },
+    files: [],
+    constraints: { durationMs: 30_000, resultBytes: 1_048_576, artifactBytes: 0 },
+    outputIntent: { packet: false, receive: [] },
+  })
+  expect(submit.request.request).toEqual(prepare.request)
+  expect(read.request).toEqual({ ticket: 'private-ticket' })
+})
+
+for (const [scenario, target, code] of [
+  ['unreviewed', 'hello', 'REVIEW_REQUIRED'],
+  ['ambiguous', 'hello', 'TARGET_AMBIGUOUS'],
+  ['missing', 'missing', 'TARGET_NOT_FOUND'],
+] as const) {
+  test('Jig refuses ' + code + ' before preparing', async () => {
+    const { jig, calls } = await applicationClient(scenario)
+    await expect(jig.run(target, { input: 'Ada' })).rejects.toMatchObject({
+      code,
+      uncertain: false,
+    })
+    expect((await calls()).map((entry) => entry.operation)).toEqual(['inspect'])
+  })
+}
+
+for (const [scenario, operation, code, uncertain] of [
+  ['approval-race', 'submit', 'APPROVAL_CHANGED', false],
+  ['owner-lost', 'submit', 'TRANSPORT_UNCERTAIN', true],
+  ['result-lost', 'result', 'TRANSPORT_UNCERTAIN', true],
+  ['wrong-result', 'result', 'PROTOCOL_ERROR', true],
+] as const) {
+  test('Jig preserves the original ticket after ' + scenario, async () => {
+    const { jig, calls } = await applicationClient(scenario)
+    const error = await jig.run('flow:./flows/hello', { input: 'Ada' }).catch((failure) => failure)
+    expect(error).toMatchObject({ code, operation, uncertain })
+    expect(error.recovery.ticket).toBe('private-ticket')
+    if (scenario !== 'approval-race') expect(error.recovery.receipt.runId).toBe('original')
+    if (operation === 'result') {
+      expect(error.recovery.observation).toMatchObject({
+        terminal: { status: 'succeeded', outcome: 'done' },
+        cleanup: 'confirmed',
+      })
+    }
+    expect(JSON.stringify(error)).not.toContain('private-ticket')
+    expect((await calls()).map((entry) => entry.operation)).toEqual([
+      'inspect',
+      'prepare',
+      'submit',
+      ...(operation === 'result' ? ['result'] : []),
+    ])
+  })
+}
+
+test('Jig awaits durable persistence and leaves failure and cleanup visible', async () => {
+  const { jig, calls } = await applicationClient('failed')
+  let persisted: Prepared | undefined
+  const result = await jig.run('hello', {
+    input: 'Ada',
+    persist: async (prepared) => {
+      expect((await calls()).map((entry) => entry.operation)).toEqual(['inspect', 'prepare'])
+      persisted = prepared
+    },
+  })
+  expect(persisted?.canonicalRequest.input).toBe('Ada')
+  expect(result.output).toBeUndefined()
+  expect(result.observation).toMatchObject({
+    terminal: { status: 'failed', code: 'INVALID_INPUT' },
+    cleanup: 'confirmed',
+  })
+})
+
+test('Jig stops before submit when the signal is aborted during persistence', async () => {
+  const { jig, calls } = await applicationClient('cancelled')
+  const controller = new AbortController()
+  await expect(
+    jig.run('hello', {
+      input: 'Ada',
+      signal: controller.signal,
+      persist: async () => controller.abort(),
+    }),
+  ).rejects.toMatchObject({
+    code: 'ABORTED',
+    operation: 'submit',
+    uncertain: false,
+    recovery: { ticket: 'private-ticket' },
+  })
+  expect((await calls()).map((entry) => entry.operation)).toEqual(['inspect', 'prepare'])
+})
+
+test('Jig reports an observer snapshot without taking over or waiting for the owner', async () => {
+  const { jig, calls } = await applicationClient('observer')
+  const result = await jig.run('hello', { input: 'Ada' })
+  expect(result.role).toBe('observer')
+  expect(result.output).toBeUndefined()
+  expect(result.observation).toMatchObject({ execution: 'running', cleanup: 'pending' })
+  expect((await calls()).map((entry) => entry.operation)).toEqual([
+    'inspect',
+    'prepare',
+    'submit',
+    'result',
+  ])
 })
 
 // These executable peers exercise transport validation, not native admission,

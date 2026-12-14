@@ -1,200 +1,72 @@
 ---
 title: Call a Flow from your application
-description: Invoke an accepted method from Node, validate its output, and recover without repeating uncertain work.
+description: Call an approved Flow from Node and use its returned JSON.
 ---
 
 # Call a Flow from your application
 
-Call the greeting from application code and use its message.
-The application chooses the input and checks the result.
-Jig runs the accepted method and accounts for its execution.
+Call the greeting you approved in [Run your first Flow](./index.md).
+From the `hello-jig` directory, save this program as `app.mjs`.
 
-## Before you start
+```js
+import { Jig } from '@jigging/jig/client'
 
-Complete [Run your first Flow](./index.md), including its review and approval.
-Use Node.js 22 or newer.
-Run every command below from the `hello-jig` directory.
-No Agent or additional Flow is required.
+const jig = new Jig()
+const result = await jig.run('hello', { input: 'Ada' })
+const { terminal, cleanup } = result.observation
 
-Install Jig as an application dependency:
-
-```sh
-npm install --save-exact @jigging/jig@alpha
-printf '\n.app-state/\n' >> .gitignore
+if (terminal?.status !== 'succeeded' || terminal.outcome !== 'done' ||
+    cleanup !== 'confirmed' || typeof result.output?.message !== 'string') {
+  throw new Error('The greeting did not return a usable message.')
+}
+console.log(result.output.message)
 ```
 
-Use the same Jig release for review and application execution.
-This tutorial selects the application's installed executable explicitly.
-Run its review once to establish that selection:
+Use Node.js 22 or newer and a Jig build that exports `Jig` from `@jigging/jig/client`.
+Install a source candidate with `npm install --save-exact /path/to/jig.tgz`.
+Once a published alpha includes this client, install it with `npm install --save-exact @jigging/jig@alpha`.
+Use that same installation to review and call the method.
 
 ```sh
 ./node_modules/.bin/jig review --allow-resolution-network
-```
-
-Inspect and approve any changed revision.
-The network flag has the [same preparation meaning](./index.md#2-review-and-approve) as in the first tutorial.
-
-## 1. Call the accepted method
-
-Create `app.mjs`:
-
-```js
-import { mkdir, open } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
-import { createAttemptClient } from '@jigging/jig/client'
-
-const project = new URL('.', import.meta.url)
-const stateDirectory = new URL('./.app-state/', project)
-const client = createAttemptClient({
-  executable: fileURLToPath(new URL('./node_modules/.bin/jig', project)),
-  cwd: fileURLToPath(project),
-})
-const target = 'flow:flows/hello'
-const inspected = await client.inspect({ target })
-if (!inspected || typeof inspected !== 'object' ||
-    Array.isArray(inspected) || !('approval' in inspected) ||
-    typeof inspected.approval !== 'string') {
-  throw new Error('Review and approve the greeting first.')
-}
-
-await mkdir(stateDirectory, { recursive: true, mode: 0o700 })
-const completed = await client.run({
-  expectedApproval: inspected.approval,
-  target,
-  input: 'Ada',
-  files: [],
-  constraints: { durationMs: 30_000, resultBytes: 65_536, artifactBytes: 0 },
-  outputIntent: { packet: false, receive: [] },
-}, {
-  persist: async prepared => {
-    const record = await open(new URL('greeting-001.json', stateDirectory), 'wx', 0o600)
-    try {
-      await record.writeFile(JSON.stringify(prepared))
-      await record.sync()
-    } finally {
-      await record.close()
-    }
-    const directory = await open(stateDirectory, 'r')
-    try {
-      await directory.sync()
-    } finally {
-      await directory.close()
-    }
-  },
-})
-
-const retained = await client.result({ ticket: completed.prepared.ticket })
-const observation = retained.observation
-if (observation.terminal?.status !== 'succeeded' ||
-    observation.cleanup !== 'confirmed' || observation.terminal.outcome !== 'done') {
-  throw new Error('The greeting did not complete successfully. Inspect its retained result.')
-}
-if (!retained.output || typeof retained.output !== 'object' ||
-    Array.isArray(retained.output) || !('message' in retained.output) ||
-    typeof retained.output.message !== 'string') {
-  throw new Error('The greeting returned an unexpected message.')
-}
-console.log(retained.output.message)
-```
-
-`inspect` reads the approved target without reviewing live source.
-`expectedApproval` prevents the call from silently selecting a different approval.
-The request supplies input and bounded execution limits.
-This method needs no file attachments or retained artifacts.
-
-The `persist` callback records this task's complete prepared request before submission.
-The helper waits for it, submits the unchanged request, and joins execution.
-The exclusive file creation prevents another launch when you rerun this script unchanged.
-The directory synchronization completes this local file example's persistence step.
-
-In a durable application, persist `Prepared` with the task in one database transaction before submission.
-Keep tickets and prepared input private.
-They identify retained work and may contain sensitive input.
-They do not grant authority.
-
-## 2. Use the result
-
-```sh
 node app.mjs
 ```
 
-After the greeting modification, expect:
+Inspect and approve the revision before running the application.
+The network flag has the [same preparation meaning](./index.md#2-review-and-approve) as in the first tutorial.
+After the greeting modification, expect `Welcome, Ada!`.
+Change `input: 'Ada'` to `input: 'Grace'` and run `node app.mjs` again to see `Welcome, Grace!`.
+A new input uses the same approval. Changes to the method, its dependencies, or project configuration need review.
 
-```text
-Welcome, Ada!
-```
+## Read the result
 
-The program requires successful execution, confirmed cleanup, the `done` outcome, and a string message.
-These checks remain distinct.
-A successful execution with a `blocked` outcome would not satisfy this application.
-A schema-valid Agent answer could still need domain checks before a consequential action.
+`new Jig()` uses the working directory as the project and starts the executable from the installed package on the first call.
+`hello` selects the unique approved Flow or Binding with that name.
+Use the exact selector `flow:flows/hello` when another approved target shares the name.
+Jig prepares the input against the selected approval, joins the invocation, and reads the retained output.
 
-`run()` returns execution observations, rather than the method's output.
-`result()` reads retained output without executing again.
-Retention is bounded, so copy application data into your own store when needed.
-See [Application execution](../spec/execution-client.md) for artifact export and exact retention rules.
-
-## 3. Change one application input
-
-Change `input: 'Ada'` to `input: 'Grace'`.
-For this new task, change the record filename to `greeting-002.json`.
-Then run `node app.mjs` again.
-Expect `Welcome, Grace!`.
-
-Changing application input needs no new Flow approval.
-Changing the method, its dependencies, or its project configuration needs review.
-Choose another task identity only for intentional new work, after resolving the previous task's state.
-Deleting a record or choosing a new filename does not make uncertain work safe to repeat.
+The terminal status describes execution. The outcome describes the Flow's answer.
+The cleanup observation tells you whether Jig confirmed that the owned work stopped.
+Output may be unavailable even after a successful Run, for example if retained bytes have expired.
+Validate output using your application's own expectations before acting on it.
+Use the [execution client](../spec/execution-client.md) for file attachments, custom limits, or artifact export.
 
 ## Recover after interruption
 
-If the call loses its connection, read the saved task instead of creating another request.
-Create `recover.mjs` beside `app.mjs`:
+`result.recovery.ticket` identifies the original attempt.
+If the connection fails or you abort a submitted call, an `AttemptClientError` can carry the same identity in `error.recovery`.
+Keep the ticket private and inspect the original attempt before deciding what work to start next.
+Only the application's own task store can preserve that identity across loss of the application process.
 
-```js
-import { readFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
-import { createAttemptClient } from '@jigging/jig/client'
+For durable work, pass `persist` to `jig.run()`.
+Jig awaits `persist(prepared)` before submitting.
+Commit the complete `Prepared` value with your application task in one durable transaction, as shown in the [durable application example](../spec/execution-client.md#a-complete-application-call).
+After interruption, use the saved ticket with `createAttemptClient()` to read the original `lookup` or `result`.
 
-const project = new URL('.', import.meta.url)
-const prepared = JSON.parse(await readFile(
-  new URL('./.app-state/greeting-001.json', project), 'utf8',
-))
-const client = createAttemptClient({
-  executable: fileURLToPath(new URL('./node_modules/.bin/jig', project)),
-  cwd: fileURLToPath(project),
-})
-const result = await client.result({ ticket: prepared.ticket })
-console.log(JSON.stringify({
-  identity: result.observation.identity,
-  terminal: result.observation.terminal,
-  cleanup: result.observation.cleanup,
-  retained: result.observation.retained,
-  output: result.output,
-}, null, 2))
-```
-
-```sh
-node recover.mjs
-```
-
-Use the filename recorded for the task you are recovering.
-This command observes retained state.
-It neither resumes a Flow nor submits another attempt.
-Missing history does not establish that execution never started.
-
-For explicit cancellation, call `client.cancel({ ticket: prepared.ticket })`.
-Acknowledgement confirms the request, rather than complete cleanup.
-Read observations until the original owner settles.
-
-If the original owner is gone and cleanup remains pending, you may **explicitly**
-call `client.reconcile({ ticket: prepared.ticket })` to acquire trusted recovery
-of the saved attempt. It does not prepare, submit, resume, or retry the Flow.
-An active owner or unconfirmed fence/cleanup refuses. Preserve the saved task
-and inspect its original observation rather than retrying the execution.
-Connection loss revokes owned execution but cannot undo remote effects already accepted by a provider.
-
-Use [Troubleshooting](../reference/troubleshooting.md) for approval errors, existing task records, uncertain execution, or unavailable output.
+For cancellation, request `cancel` and observe cleanup separately.
+If the owner is gone and cleanup is pending, `reconcile` explicitly attempts to finish cleanup of the original work.
+Jig never automatically repeats a call whose execution is uncertain.
+See [Troubleshooting](../reference/troubleshooting.md#unconfirmed-cleanup) for recovery steps.
 
 Next, [choose an Agent](../build/agents.md) for interpreted work, then [compose methods](../build/compose.md).
-The application boundary stays the same when the accepted method uses code, Agent judgment, or both.
+The application boundary stays the same when the approved method uses code, Agent judgment, or both.

@@ -15,7 +15,9 @@ complete macOS 15/26 release qualification. Intel and Rosetta remain unsupported
 ## Local Contracts
 
 Keep the tutorials connected and complete.
-Persist the prepared client ticket before submission.
+Teach the installed `Jig` call first. Keep application-owned persistence and
+recovery after the greeting. Persist the complete prepared value before
+submission when the application needs crash recovery.
 Keep execution, application outcome, delivery, and cleanup distinct.
 Never teach automatic replay of uncertain work.
 

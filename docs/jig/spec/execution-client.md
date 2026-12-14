@@ -11,6 +11,60 @@ FLOW still governs finite method invocation. Tasks, Kanban, Git, scheduling,
 cumulative application budgets, acceptance policy and merge authority remain
 application responsibilities.
 
+## Call a reviewed target from Node
+
+```js
+import { Jig } from '@jigging/jig/client'
+
+const jig = new Jig()
+const result = await jig.run('hello', { input: 'Ada' })
+```
+
+`new Jig({ cwd, executable })` defaults to the working directory at construction
+and to the executable shipped beside the client in the same npm package.
+An executable override must be absolute. Each call resolves the executable to
+one absolute file before starting the subprocesses. It uses no shell or
+executable discovery through PATH or project contents.
+Import and construction do not start a subprocess.
+
+`run(target, { input, signal, persist })` takes JSON input and optional
+`AbortSignal` and persistence callback. An exact `flow:`, `binding:` or
+`npm:` selector uses the same canonical selector as the installed CLI.
+A bare local name must uniquely match a Binding ID or the last segment of
+an approved local Flow path. Missing or ambiguous matches refuse before
+preparation. All approved matches participate in ambiguity checks, including
+unavailable targets.
+
+The inventory and pinned approval come from one protected observation.
+The host still checks approval and launch readiness on submit.
+
+The call requests the ordinary 30-second Run deadline and up to 1 MiB of
+result JSON. It supplies no file inputs, artifact retention allowance,
+artifact result selection, or packet destination. Each subprocess has a
+bounded transport allowance of the Run deadline plus five minutes.
+Use `createAttemptClient` to choose different limits, file inputs or
+artifact retention explicitly.
+
+The call prepares and submits once, joins the owning connection, and reads
+the original ticket's result. The returned object includes the result's
+`observation` and retained `output` when available, plus the submission
+`role`. Check `observation.terminal` for success and the method outcome or
+the failure code. Check `observation.cleanup` independently. An observer
+reads one snapshot and can see work still in progress.
+
+`result.recovery` contains the ticket, request digest, acceptance receipt,
+and any joined terminal observation. It is omitted from object serialization.
+If acceptance, completion, or the result read fails after submission was
+attempted, `AttemptClientError.recovery` carries the known recovery facts.
+A failed result read can still carry an already confirmed terminal and cleanup.
+The error's `operation`, `code` and `uncertain` describe the failed operation.
+
+An interrupted call never automatically submits another attempt.
+Pass `persist(prepared)` to commit the complete prepared request to the
+application's task store before submit.
+
+Read [the application tutorial](../start/application.md) for a complete greeting example.
+
 ## Eight operations
 
 | Verb | Request and result |
@@ -136,10 +190,13 @@ Closing an observer affects only that observer.
 same durability boundary use
 `client.run(request, { persist: persistTaskTransaction })`: the helper awaits
 that callback before submit. It returns `{ prepared, receipt, role,
-observation }`, not domain success or exported bytes. A rejected transport or
-aborted call can leave an incomplete observation. Recover using the persisted
-ticket, never an automatic new request. `AttemptClientError` exposes `code`,
-`operation` and conservative `uncertain` rather than subprocess stderr.
+observation }`.
+
+A rejected transport or aborted call can leave an incomplete observation.
+Use the persisted ticket to recover the original invocation.
+`AttemptClientError` exposes `code`,
+`operation` and conservative `uncertain`. A submission or join error from
+the helper also carries its original ticket and known receipt in `recovery`.
 
 ## Preparation and exact acceptance
 

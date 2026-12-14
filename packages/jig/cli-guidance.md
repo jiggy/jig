@@ -33,6 +33,13 @@ All selected domain requirements still apply.
   Importing the client starts no process and grants no authority.
   It uses the installed machine boundary, never embedded native internals or private-state reads.
 
+  `Jig.run` selects one approved target and approval from an inventory.
+  It uses the executable shipped with the client or an explicit absolute path.
+  Reuse one-shot prepare, submit, join and result read.
+  Keep the owner observation through retained-output loss.
+  Recovery tickets belong in explicit recovery access, outside serialized
+  results and errors. Durable callers persist the complete preparation before submit.
+
   `src/cli-attempt-io.ts` bounds machine requests without consuming the owning submit connection.
 
   The local `attempt export --run RUN_ID --out DIR` form uses the independent

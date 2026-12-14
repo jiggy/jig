@@ -75,7 +75,9 @@ execution evidence.
   Explicit launch rechecks approval and input through the ordinary installed Run path.
   Reconnection never resubmits work, and unknown execution blocks further launch.
   Input reuse prepares the editor only. Run comparison keeps separate approvals and bounded call recording coverage.
-- Execution client examples preserve selected receipt approval, exact tickets,
+- The Node execution convenience uses the same reviewed targets, approval
+  pinning and machine operations as the explicit attempt client.
+  Execution client examples preserve selected receipt approval, exact tickets,
   conservative dispatch evidence, and original final/checkpoint status.
   Retained allowances, shared attempt quota, live artifact limits, and review
   archives remain distinct. Logical reservations do not promise physical space.

@@ -396,9 +396,12 @@ Do not delete project state or repeat the command to bypass unresolved work.
 
 #### Applications with a saved ticket
 
-If the task record already exists, recover that task before deciding whether to start different work.
-If `AttemptClientError.uncertain` is true, use the recorded ticket without automatically submitting a new request.
-The [application tutorial](../start/application.md#recover-after-interruption) shows how to read a saved task.
+Read the ticket from the durable task record, `result.recovery.ticket` or
+`AttemptClientError.recovery?.ticket`.
+When `AttemptClientError.uncertain` is true, inspect the original attempt.
+The client also preserves any known terminal and cleanup observation when
+delivery of the retained output fails.
+The [application tutorial](../start/application.md#recover-after-interruption) explains when to save a durable task.
 
 Use the original prepared ticket through `@jigging/jig/client` or `jig attempt`:
 

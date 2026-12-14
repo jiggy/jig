@@ -136,13 +136,27 @@ or `{ supplied: 'read' }` held-artifact inputs. Each call owns fresh output;
 `FLOW.contract.json` declares allowed forwarded `artifactResults` names
 separately from ordinary domain results.
 
-Applications can execute through `@jigging/jig/client`, separately from the
-inert authoring import. Its eight installed-host operations are `inspect`,
+In a Node application, call a reviewed target from your project directory.
+
+```js
+import { Jig } from '@jigging/jig/client'
+
+const jig = new Jig()
+const result = await jig.run('hello', { input: 'Ada' })
+```
+
+The call returns the execution observation, retained output when available,
+and a private recovery ticket. Check the execution status, Flow outcome and
+cleanup before using output.
+
+The same subpath exports `createAttemptClient` for explicit file inputs,
+limits, delivery and recovery. Its eight installed-host operations are `inspect`,
 `prepare`, `submit`, `lookup`, `cancel`, `reconcile`, `result` and `export`. Prepare captures
 immutable input without dispatch; durable applications persist the returned
 ticket and canonical request in their own task transaction before submit.
-`run(request)` is a one-shot helper; `run(request, { persist })` awaits that
-transaction callback before launch. An accepted receipt binds the original
+`Jig.run(target, { input, persist })` and the lower-level
+`client.run(request, { persist })` await that transaction before launch.
+An accepted receipt binds the original
 target and approval. Duplicate observers never take over or cancel its owner.
 Read [application execution](https://jig.md/spec/execution-client) for complete
 typed examples, conservative dispatch observations and recovery without replay.
