@@ -4,7 +4,7 @@ import { lstat, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
-import type { Readable } from 'node:stream'
+import type { Readable, Writable } from 'node:stream'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { WebAssets } from '@jigging/display-model'
 import { webAssets } from '@jigging/display-web/assets'
@@ -99,6 +99,7 @@ import {
 } from './internal/review-agent-setup.js'
 import { PrivateRootRunFiles } from './internal/root-run-files.js'
 import {
+  PRIVATE_MAX_ROOT_RUN_TIMEOUT_MS,
   PRIVATE_ROOTLESS_COMMAND_OVERHEAD_ALLOWANCE_MS,
   privatePresentationNow,
   privateRootlessCommandLifetime,
@@ -480,12 +481,13 @@ At most ${PRIVATE_WORKSPACE_SOURCE_ROOT_LIMIT} roots are accepted, each at most 
 ${VERIFICATION_HELP}`,
   run: `Usage: jig run [flow:path|npm:package|binding:id] [options]
 
-Run an exact reviewed target in the current project. No dependencies are
-installed and source changes are not approved automatically.
+Run an exact reviewed target in the current project.
+On a terminal, Jig offers review on first use or when reviewed inputs change.
+Approval defaults to no. Fresh dependency resolution asks separately.
+Scripts and explicit machine output use only retained approval.
 Omit the target to use the approved project entrypoint and its default arguments.
 Your options override its defaults. An explicit target uses no entrypoint defaults.
 Without an entrypoint, terminals offer a chooser and scripts require a target.
-Selection never approves changed source.
 Unavailable alternatives remain unavailable until a new review approves them.
 
   --json             Emit exact JSON/NDJSON even in a terminal
@@ -531,6 +533,10 @@ const textDecoder = new TextDecoder()
 /** Private injection seam until the installed host owns project acquisition. */
 export interface PrivateCliCommandHost {
   readonly prepareRun?: typeof preparePrivateCliRun
+  readonly inspectRunApproval?: (
+    project: string,
+    signal?: AbortSignal,
+  ) => Promise<{ readonly approval: string; readonly current: boolean } | undefined>
   readonly generateProjectTypes?: (
     project: string,
     signal?: AbortSignal,
@@ -559,6 +565,8 @@ export interface PrivateCliCommandHost {
       readonly channelOutput?: PrivateRunChannelOutput
       readonly sourceRoots?: readonly string[]
       readonly allowResolutionNetwork?: boolean
+      readonly confirmResolutionNetwork?: (path: string) => Promise<boolean>
+      readonly onApproval?: (digest: string) => void
       readonly onResolution?: (packagePath: string) => void
       readonly onNotice?: (text: string) => void
       readonly onStage?: (stage: string) => void
@@ -626,13 +634,14 @@ interface CliRuntime {
   readonly interactive: boolean
   readonly dashboardInput: boolean
   readonly dashboardInputStream: typeof process.stdin
-  readonly confirm: (prompt: string, signal?: AbortSignal) => Promise<boolean>
-  readonly answer: (prompt: string, signal?: AbortSignal) => Promise<string>
+  readonly confirm: (prompt: string, signal?: AbortSignal, output?: Writable) => Promise<boolean>
+  readonly answer: (prompt: string, signal?: AbortSignal, output?: Writable) => Promise<string>
   readonly writeOutput: (text: string) => void
   readonly writeRecord: (text: string) => Promise<void>
   readonly writeError: (text: string) => void
   readonly writeDiagnostic: (text: string) => void
   readonly writeNotice: (text: string) => void
+  readonly writeReview: (text: string) => Promise<void>
 }
 
 export async function main(
@@ -682,6 +691,31 @@ async function executeCommand(
   }
 
   try {
+    if (runtime.host.inspectRunApproval && privateCliInteractiveRun(arguments_, options)) {
+      await checkProjectJigRequirement(runtime.currentDirectory)
+      const observed = await runtime.host.inspectRunApproval(
+        runtime.currentDirectory,
+        runtime.signal,
+      )
+      runtime.signal?.throwIfAborted()
+      if (observed?.current) {
+        runtime.expectedAdmissionDigest = observed.approval
+      } else {
+        const code = await executeReview(['review'], runtime, {
+          arguments: arguments_,
+          onApproval: (digest) => {
+            runtime.expectedAdmissionDigest = digest
+          },
+        })
+        if (code !== 0) return code
+        if (runtime.expectedAdmissionDigest === undefined)
+          throw new PrivateAttemptError(
+            'APPROVAL_CHANGED',
+            'The review did not return an exact approval.',
+          )
+      }
+      options = { ...options, expectedAdmissionDigest: runtime.expectedAdmissionDigest }
+    }
     const prepared = await privateCliPrepareArguments(arguments_, options)
     if ('exitCode' in prepared) return prepared.exitCode
     arguments_ = prepared.arguments
@@ -755,6 +789,38 @@ async function executeCommand(
   }
 }
 
+function parseUnresolvedRun(arguments_: readonly string[]): ReturnType<typeof parseRun> {
+  return arguments_[1] !== undefined && !arguments_[1].startsWith('-')
+    ? parseRun(arguments_)
+    : parseRun(['run', 'flow:flows/placeholder', ...arguments_.slice(1)], true)
+}
+
+/** Machine output, redirected terminals and inherited pins cannot approve. */
+export function privateCliInteractiveRun(
+  arguments_: readonly string[],
+  options: PrivateCliOptions,
+): boolean {
+  if (
+    arguments_[0] !== 'run' ||
+    isHelpRequest(arguments_) ||
+    options.runArgumentsPrepared ||
+    options.expectedAdmissionDigest !== undefined ||
+    !(
+      options.interactive ??
+      (process.stdin.isTTY === true &&
+        process.stdout.isTTY === true &&
+        process.stderr.isTTY === true)
+    )
+  )
+    return false
+  try {
+    const parsed = parseUnresolvedRun(arguments_)
+    return !parsed.json
+  } catch {
+    return false
+  }
+}
+
 /** Resolve reviewed invocation and output once, before host/command-owner acquisition. */
 export async function privateCliPrepareArguments(
   arguments_: readonly string[],
@@ -807,6 +873,11 @@ export async function privateCliPrepareArguments(
         2,
       )
     }
+    if (
+      options.expectedAdmissionDigest !== undefined &&
+      admissionDigest !== options.expectedAdmissionDigest
+    )
+      throw new PrivateAttemptError('APPROVAL_CHANGED', 'Approval changed before Run selection.')
     const prepare = async (effective: readonly string[]) => {
       const parsed = parseRun(effective)
       const selector =
@@ -1263,7 +1334,7 @@ export function privateCliRequiresHost(arguments_: readonly string[]): boolean {
       return true
     }
     if (arguments_[0] === 'run') {
-      parseRun(arguments_)
+      parseUnresolvedRun(arguments_)
       return true
     }
   } catch {
@@ -1276,7 +1347,7 @@ export function privateCliRequiresHost(arguments_: readonly string[]): boolean {
 export function privateCliVerification(arguments_: readonly string[]): string | undefined {
   if (isHelpRequest(arguments_)) return undefined
   if (arguments_[0] === 'review') return parseReview(arguments_, '.').verification
-  if (arguments_[0] === 'run') return parseRun(arguments_).verification
+  if (arguments_[0] === 'run') return parseUnresolvedRun(arguments_).verification
   if (arguments_[0] === 'inspect') return parseInspect(arguments_).verification
   if (arguments_[0] === 'explore') return parsePrivateExploreArguments(arguments_).verification
   return undefined
@@ -2074,7 +2145,11 @@ function shellWord(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`
 }
 
-async function executeReview(arguments_: readonly string[], runtime: CliRuntime): Promise<number> {
+async function executeReview(
+  arguments_: readonly string[],
+  runtime: CliRuntime,
+  launch?: { readonly arguments: readonly string[]; readonly onApproval: (digest: string) => void },
+): Promise<number> {
   let resolutionNoticeShown = false
   const parsed = parseReview(arguments_, runtime.currentDirectory)
   runtime.progress.note(
@@ -2083,6 +2158,7 @@ async function executeReview(arguments_: readonly string[], runtime: CliRuntime)
   let readiness: PrivateAgentReadinessReport | undefined
   let selectedReviewAgent = parsed.agent
   let unchanged = false
+  let resolutionDeclined = false
   const unsafeRetryPath =
     parsed.project.length > 4096 || /[\p{Cc}\u2028\u2029]/u.test(parsed.project)
   const reviewCommand = (agent = parsed.agent) =>
@@ -2134,9 +2210,20 @@ async function executeReview(arguments_: readonly string[], runtime: CliRuntime)
         unchanged = true
         return 0
       }
-      runtime.writeOutput(
-        `${(parsed.details ? plan.review.details : plan.review.text).trimEnd()}\n`,
-      )
+      const previewLimit = 12 * 1024
+      const clipped = plan.review.text.length > previewLimit
+      if (launch === undefined)
+        runtime.writeOutput(
+          `${(parsed.details ? plan.review.details : plan.review.text).trimEnd()}\n`,
+        )
+      else if (clipped) {
+        const end = plan.review.text.lastIndexOf('\n', previewLimit)
+        await runtime.writeReview(
+          `${plan.review.text.slice(0, end)}\n\nOpen details to read the remaining policy before approving.\n\n`,
+        )
+      } else {
+        await runtime.writeReview(`${plan.review.text.trimEnd()}\n\n`)
+      }
       showSetup()
       if (parsed.yes && plan.review.authorityChanges && !parsed.allowAuthorityChanges)
         throw new CliDiagnostic(
@@ -2144,7 +2231,50 @@ async function executeReview(arguments_: readonly string[], runtime: CliRuntime)
           'New or changed resource grants need explicit approval. Review the delegation changes, then use interactive review or add --allow-authority-changes to --yes.',
           2,
         )
-      if (!parsed.yes) {
+      if (launch !== undefined) {
+        const requested = launch.arguments[1]
+        const action =
+          requested !== undefined && !requested.startsWith('-')
+            ? `Continue with ${asciiJsonString(requested.slice(0, 256))} after approval.\n`
+            : 'Continue with the reviewed default or choose a reviewed target after approval.\n'
+        runtime.writeNotice(action)
+        let answer = (
+          await runtime.answer(
+            clipped
+              ? 'Open exact review details? [d/N] '
+              : 'Approve this exact revision and continue? [y/N/d for details] ',
+            runtime.signal,
+            process.stderr,
+          )
+        ).trim()
+        if (/^(?:d|details)$/i.test(answer)) {
+          await runtime.writeReview(`${plan.review.details.trimEnd()}\n\n`)
+          answer = (
+            await runtime.answer(
+              'Approve this exact revision and continue? [y/N] ',
+              runtime.signal,
+              process.stderr,
+            )
+          ).trim()
+        } else if (clipped) answer = ''
+        if (
+          !/^(?:y|yes)$/i.test(answer) ||
+          (plan.review.authorityChanges &&
+            !(await runtime.confirm(
+              'Allow the displayed new or changed resource grants? [y/N] ',
+              runtime.signal,
+              process.stderr,
+            )))
+        ) {
+          runtime.writeError(
+            renderDiagnostic(
+              'JIG_CHANGES_DECLINED',
+              'Approval declined. No Flow was started. Any previous approval is still active.',
+            ),
+          )
+          return 1
+        }
+      } else if (!parsed.yes) {
         if (!runtime.interactive)
           throw new CliDiagnostic(
             'JIG_APPROVAL_REQUIRED',
@@ -2178,6 +2308,24 @@ async function executeReview(arguments_: readonly string[], runtime: CliRuntime)
     },
     {
       ...(parsed.agent === undefined ? {} : { agentOverride: parsed.agent }),
+      ...(launch === undefined
+        ? {}
+        : {
+            onApproval: launch.onApproval,
+            confirmResolutionNetwork: async (path: string) => {
+              runtime.progress.complete(true)
+              runtime.writeNotice(
+                `Fresh dependency resolution is needed for ${asciiJsonString(path.slice(0, 512))}.\n${RESOLUTION_WARNING}\n\n`,
+              )
+              const allowed = await runtime.confirm(
+                'Allow fresh dependency resolution for this review? [y/N] ',
+                runtime.signal,
+                process.stderr,
+              )
+              resolutionDeclined = !allowed
+              return allowed
+            },
+          }),
       ...(runtime.interactive && !parsed.yes && parsed.agent === undefined
         ? {
             onAgentSelection: async (): Promise<NativeAcpClient | undefined> => {
@@ -2186,7 +2334,11 @@ async function executeReview(arguments_: readonly string[], runtime: CliRuntime)
                 'This project uses the default Agent selection. Choose the native client for this review. Installation and credentials will be checked before approval.\n',
               )
               const answer = (
-                await runtime.answer('Agent [codex / claude; Enter cancels]: ', runtime.signal)
+                await runtime.answer(
+                  'Agent [codex / claude; Enter cancels]: ',
+                  runtime.signal,
+                  launch ? process.stderr : undefined,
+                )
               ).trim()
               runtime.signal?.throwIfAborted()
               if (answer === '') {
@@ -2235,8 +2387,23 @@ async function executeReview(arguments_: readonly string[], runtime: CliRuntime)
           }
         : {}),
     },
-  )
+  ).catch((error: unknown) => {
+    if (
+      !resolutionDeclined ||
+      !(error instanceof ProjectAdministrationError) ||
+      error.diagnostic?.code !== 'PACKAGE_BUN_RESOLUTION_PERMISSION_REQUIRED'
+    )
+      throw error
+    runtime.writeError(
+      renderDiagnostic(
+        'JIG_RESOLUTION_DECLINED',
+        'Dependency resolution declined. No approval was recorded and no Flow was started.',
+      ),
+    )
+    return 1
+  })
   runtime.signal?.throwIfAborted()
+  if (launch !== undefined) return result
   if (result === 0) {
     if (unchanged) {
       showSetup()
@@ -3247,6 +3414,7 @@ export function privateCliCommandLifetimeMs(
   interactiveDashboard = false,
   terminalStderr = false,
   terminalStdout = false,
+  reviewBeforeRun = false,
 ): number | null {
   if (privateCliAttemptOperation(arguments_) === 'submit')
     return privateRootlessCommandLifetime(24 * 60 * 60 * 1000)
@@ -3254,7 +3422,7 @@ export function privateCliCommandLifetimeMs(
     return privateRootlessCommandLifetime(5 * 60 * 1000)
   if (arguments_[0] !== 'run') return PRIVATE_ROOTLESS_COMMAND_OVERHEAD_ALLOWANCE_MS
   try {
-    const parsed = parseRun(arguments_)
+    const parsed = parseUnresolvedRun(arguments_)
     if (
       ((interactiveDashboard &&
         privateRunDisplay(parsed.display, interactiveDashboard, terminalStdout) === 'tui') ||
@@ -3263,7 +3431,11 @@ export function privateCliCommandLifetimeMs(
       parsed.receive.length === 0
     )
       return null
-    return privateRootlessCommandLifetime(parsed.timeoutMs)
+    return privateRootlessCommandLifetime(
+      reviewBeforeRun && (arguments_[1] === undefined || arguments_[1].startsWith('-'))
+        ? PRIVATE_MAX_ROOT_RUN_TIMEOUT_MS
+        : parsed.timeoutMs,
+    )
   } catch {
     // `main` renders invalid invocations inside this short bounded envelope.
     return PRIVATE_ROOTLESS_COMMAND_OVERHEAD_ALLOWANCE_MS
@@ -3523,17 +3695,17 @@ function cliRuntime(options: PrivateCliOptions): CliRuntime {
       options.interactive ?? (process.stdin.isTTY === true && process.stdout.isTTY === true),
     dashboardInput: options.interactive ?? process.stdin.isTTY === true,
     dashboardInputStream: options.dashboardInputStream ?? process.stdin,
-    confirm: async (prompt, signal) => {
+    confirm: async (prompt, signal, output) => {
       progress.pause()
       await progress.flush()
       signal?.throwIfAborted()
-      return (options.confirm ?? terminalConfirmation)(prompt, signal)
+      return (options.confirm ?? terminalConfirmation)(prompt, signal, output)
     },
-    answer: async (prompt, signal) => {
+    answer: async (prompt, signal, output) => {
       progress.pause()
       await progress.flush()
       signal?.throwIfAborted()
-      return (options.answer ?? terminalAnswer)(prompt, signal)
+      return (options.answer ?? terminalAnswer)(prompt, signal, output)
     },
     writeRecord: async (text) => {
       await progress.closeWorkspace()
@@ -3563,6 +3735,16 @@ function cliRuntime(options: PrivateCliOptions): CliRuntime {
       progress.notice(text, 'error')
     },
     writeNotice: (text) => progress.notice(text),
+    writeReview: async (text) => {
+      progress.pause()
+      await progress.flush()
+      // The planner already bounded and escaped the exact review. Keep it out
+      // of the transient progress queue and off machine stdout.
+      for (let offset = 0; offset < text.length; offset += 16384) {
+        options.signal?.throwIfAborted()
+        await (options.writeStderr ?? writeError)(text.slice(offset, offset + 16384))
+      }
+    },
     writeDiagnostic: (text) => {
       progress.diagnostic(text)
     },
@@ -3575,15 +3757,23 @@ const unavailableHost: PrivateCliCommandHost = {
   },
 }
 
-async function terminalConfirmation(prompt: string, signal?: AbortSignal): Promise<boolean> {
-  return /^(?:y|yes)$/i.test((await terminalAnswer(prompt, signal)).trim())
+async function terminalConfirmation(
+  prompt: string,
+  signal?: AbortSignal,
+  output?: Writable,
+): Promise<boolean> {
+  return /^(?:y|yes)$/i.test((await terminalAnswer(prompt, signal, output)).trim())
 }
 
-async function terminalAnswer(prompt: string, signal?: AbortSignal): Promise<string> {
+async function terminalAnswer(
+  prompt: string,
+  signal?: AbortSignal,
+  output: Writable = process.stdout,
+): Promise<string> {
   signal?.throwIfAborted()
   const terminal = createInterface({
     input: process.stdin,
-    output: process.stdout,
+    output,
     // Line prompts need no raw-mode cursor editor, including on plain terminals.
     terminal: false,
   })

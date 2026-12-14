@@ -56,13 +56,12 @@ await handle(run => {
 ### 3. Review and run
 
 ```sh
-jig review
 jig run flow:flows/escape --input '"<note>"'
 ```
 
-Review may fetch the locked packages. It disables installation scripts and asks
-for approval before execution. Run uses the approved copy without fetching or
-installing packages.
+The first interactive run reviews the project and may fetch locked packages.
+Review disables installation scripts and asks for approval before execution.
+Execution uses the approved copy without fetching or installing packages.
 
 ### 4. Check the result
 
@@ -74,7 +73,8 @@ If review cannot prepare dependencies, use [dependency troubleshooting](../refer
 
 ## Fresh resolution and network access
 
-When no lock exists, the operator can permit fresh resolution for this review:
+When fresh resolution needs permission, interactive `jig run` asks before contacting the network.
+Standalone review uses an explicit flag for the same permission:
 
 ```sh
 jig review --allow-resolution-network
@@ -85,8 +85,6 @@ resolved graph, including host-reachable private and loopback services.
 Declining execution or failing resolution cannot undo those requests. The flag
 does not filter destinations or authorize network access during Runs. `--yes`
 approves execution only.
-
-`--yes` does not grant resolution permission.
 
 External dependencies must use the supported default registry.
 Declared local workspaces use the [workspace path below](#local-workspace-packages).

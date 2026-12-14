@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import {
   chmod,
+  cp,
   mkdir,
   mkdtemp,
   readdir,
@@ -43,6 +44,7 @@ import {
   initializePrivateActivationState,
   inspectPrivateApprovedProject,
   inspectPrivateAttempt,
+  inspectPrivateRunApproval,
   listPrivateRootChildOwners,
   listPrivateRootExecutionWork,
   loadPrivateRootRunForCoordinator,
@@ -78,9 +80,19 @@ import {
   encodePrivateProjectLocalLock,
   privateProjectLocalLockDigest,
 } from '../../src/internal/project-local-lock.js'
+import { renderPrivateReviewSourceDiff } from '../../src/internal/review-source-diff.js'
+import {
+  requireReviewedProjectSource,
+  reviewedProjectSourceMatches,
+} from '../../src/internal/reviewed-project-source.js'
 import { privateFiniteAcpSessionScope } from '../../src/internal/root-finite-acp-controller.js'
 import { canonicalJson, type JsonValue } from '../../src/json.js'
-import { capturePackageDirectory } from '../../src/package/capture.js'
+import {
+  capturedPackageSourceFingerprint,
+  capturePackageDirectory,
+} from '../../src/package/capture.js'
+import { captureOpenedAuthorClosure } from '../../src/project/author-module.js'
+import { openPrivateProjectRoot } from '../../src/project/root.js'
 import { parseRun } from '../../src/run-arguments.js'
 
 // These are SQLite and decoder tests, not execution qualifications. Manually
@@ -653,6 +665,12 @@ async function createFixture(
           planningObservationDigest,
         }),
         planningObservationDigest,
+        mechanismDigest: digest('mechanism'),
+        source: {},
+        usedAgentPreference: false,
+        flowFingerprints: Object.fromEntries(
+          Object.keys(lock.packages).map((path) => [path, digest(path)]),
+        ),
         lockDigest: privateProjectLocalLockDigest(lock),
         declarationArtifact: {
           kind: 'author-closure/1',
@@ -827,6 +845,9 @@ async function insertSlottedCandidate(
         planningObservationDigest,
       }),
       planningObservationDigest,
+      flowFingerprints: Object.fromEntries(
+        Object.keys(lock.packages).map((path) => [path, digest(path)]),
+      ),
       lockDigest: privateProjectLocalLockDigest(lock),
       targets,
     } as unknown as JsonValue),
@@ -3845,6 +3866,7 @@ describe.serial('direct alpha activation store', () => {
         candidate: json1({
           ...stored,
           npmPreparation,
+          flowFingerprints: {},
           targets,
           lockDigest: privateProjectLocalLockDigest(lock),
           activationMeaningDigest: activationMeaning(stored.observedSemanticDigest, targets),
@@ -4019,6 +4041,101 @@ describe.serial('direct alpha activation store', () => {
         ),
     )
   }
+  test('compares reviewed source without evaluation and refuses a changed proposal', async () => {
+    const fixture = await createFixture()
+    const root = await openPrivateProjectRoot(fixture.root)
+    const sourcePath = join(fixture.root, 'flows/run')
+    const lockPath = join(fixture.root, 'jig.lock')
+    const signal = new AbortController().signal
+    try {
+      await cp(join(fixture.base, 'run-flow'), sourcePath, { recursive: true })
+      await cp(join(fixture.base, 'declaration/jig.ts'), join(fixture.root, 'jig.ts'))
+      const closure = await captureOpenedAuthorClosure(root, ['jig.ts'])
+      const captured = await capturePackageDirectory(sourcePath)
+      const original = fixture.candidate.candidate
+      let candidate: PrivateActivationCandidateArtifactV5
+      try {
+        candidate = decodePrivateActivationCandidateV5({
+          candidate: json1({
+            ...original,
+            source: { flows: { kind: 'discover', roots: ['flows'] } },
+            flowFingerprints: { 'flows/run': capturedPackageSourceFingerprint(captured) },
+            declarationArtifact: {
+              ...original.declarationArtifact,
+              closureDigest: closure.closureDigest,
+            },
+          } as unknown as JsonValue),
+          lock: encodePrivateProjectLocalLock(fixture.candidate.lock),
+        })
+      } finally {
+        closure.dispose()
+        await captured.dispose()
+      }
+      insertCandidateRow(fixture.database, 2, candidate, true)
+      const planDigest = seedPlan(fixture, candidate, {
+        baseGeneration: null,
+        observedLock: 'absent',
+        operation: 'admission',
+      })
+      const closeSource = (
+        root: Parameters<typeof reviewedProjectSourceMatches>[0],
+        candidate: PrivateActivationCandidateArtifactV5,
+      ) => reviewedProjectSourceMatches(root, candidate, signal)
+      const originalCode = await readFile(join(sourcePath, 'FLOW.ts'))
+      await writeFile(join(sourcePath, 'FLOW.ts'), 'export {} // \x1b[2J\n')
+      await expect(
+        applyPrivateActivationReviewPlan({
+          projectRoot: root,
+          packageStoreRoot: fixture.store,
+          planDigest,
+          checkSource: (root, selected) => requireReviewedProjectSource(root, selected, signal),
+        }),
+      ).rejects.toMatchObject({ code: 'STALE_PLAN' })
+      await expect(stat(lockPath)).rejects.toMatchObject({ code: 'ENOENT' })
+      expect(await inspectPrivateRunApproval(fixture.root, closeSource)).toBeUndefined()
+      await writeFile(join(sourcePath, 'FLOW.ts'), originalCode)
+      const approved = requireAdmission(await applyPlan(fixture, planDigest))
+      expect(await inspectPrivateRunApproval(fixture.root, closeSource)).toEqual({
+        approval: approved.admissionDigest,
+        current: true,
+      })
+      await writeFile(join(fixture.root, 'invocation-input.json'), '{}')
+      expect((await inspectPrivateRunApproval(fixture.root, closeSource))!.current).toBe(true)
+      await writeFile(join(fixture.root, 'jig.ts'), 'export default {} // \x1b[2J\n')
+      expect((await inspectPrivateRunApproval(fixture.root, closeSource))!.current).toBe(false)
+      const proposal = {
+        ...candidate,
+        candidate: {
+          ...candidate.candidate,
+          declarationArtifact: {
+            ...candidate.candidate.declarationArtifact,
+            package: await retainPackage(fixture.store, await makeChangedDeclaration()),
+          },
+        },
+      }
+      const review = { baseCandidate: candidate, candidate: proposal }
+      const rendered = await renderPrivateReviewSourceDiff(fixture.store, review, signal)
+      expect(rendered.text).toContain('-1 "export default {};\\u000a"')
+      expect(rendered.text).toContain('+1 "export default {} // \\u001b[2J\\u000a"')
+      expect(rendered.details).not.toContain('\x1b')
+      await writeFile(join(fixture.root, 'jig.ts'), 'export default {};\n')
+      await cp(sourcePath, join(fixture.root, 'flows/new'), { recursive: true })
+      expect((await inspectPrivateRunApproval(fixture.root, closeSource))!.current).toBe(false)
+      await rm(lockPath)
+      expect((await inspectPrivateRunApproval(fixture.root, closeSource))!.current).toBe(false)
+    } finally {
+      await root.dispose()
+      await fixture.dispose()
+    }
+
+    async function makeChangedDeclaration() {
+      const path = join(fixture.base, 'changed-declaration')
+      await mkdir(path)
+      await cp(join(fixture.root, 'jig.ts'), join(path, 'jig.ts'))
+      return path
+    }
+  })
+
   test('repairs the visible lock without creating another authority record', async () => {
     const fixture = await createFixture()
     try {
@@ -4044,6 +4161,7 @@ describe.serial('direct alpha activation store', () => {
       expect(await applyPlan(fixture, repairPlan)).toEqual({
         operation: 'lock-repair',
         planDigest: repairPlan,
+        admissionDigest: admitted.admissionDigest,
       })
       expect(new Uint8Array(await readFile(lockPath))).toEqual(
         encodePrivateProjectLocalLock(fixture.candidate.lock),
@@ -4053,6 +4171,7 @@ describe.serial('direct alpha activation store', () => {
       expect(await applyPlan(fixture, repairPlan)).toEqual({
         operation: 'lock-repair',
         planDigest: repairPlan,
+        admissionDigest: admitted.admissionDigest,
       })
       const database = openSqlite(fixture.database, 'readonly')
       try {

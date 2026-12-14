@@ -19,6 +19,14 @@ import { normalizePrivateBunExecutionLayout } from './bun-execution-layout.js'
 import type { PrivatePreparedBunPackage } from './bun-native-preparation.js'
 import { capturePrivateBunWorkspace, type PrivateBunWorkspace } from './bun-workspace-capture.js'
 
+export function captureDependencyFlowMetadata(root: PrivateProjectRoot): Promise<CapturedPackage> {
+  return captureOpenedPackageDirectory('project dependency metadata', root.handle, {
+    includes: (path) => ['package.json', 'bun.lock', '.npmrc'].includes(path),
+    maximumFiles: 3,
+    maximumBytes: 3 * 1024 * 1024,
+  })
+}
+
 /** Declared package adoption through the existing script-disabled Bun preparation. */
 export async function captureDependencyFlows(input: {
   root: PrivateProjectRoot
@@ -35,15 +43,7 @@ export async function captureDependencyFlows(input: {
     execution: PrivatePreparedBunPackage,
   ): Promise<void>
 }): Promise<CapturedFlowSource> {
-  const metadata = await captureOpenedPackageDirectory(
-    'project dependency metadata',
-    input.root.handle,
-    {
-      includes: (path) => ['package.json', 'bun.lock', '.npmrc'].includes(path),
-      maximumFiles: 3,
-      maximumBytes: 3 * 1024 * 1024,
-    },
-  )
+  const metadata = await captureDependencyFlowMetadata(input.root)
   let workspace: PrivateBunWorkspace | undefined
   let prepared: PrivatePreparedBunPackage | undefined
   let retained = false

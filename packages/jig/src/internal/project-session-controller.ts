@@ -101,6 +101,8 @@ import {
   PRIVATE_AGENT_PREFERENCE_HINT,
   type PrivateAgentReadinessReport,
 } from './review-agent-setup.js'
+import { renderPrivateReviewSourceDiff } from './review-source-diff.js'
+import { requireReviewedProjectSource } from './reviewed-project-source.js'
 import {
   attachPrivateRootAdministrationController,
   type PrivateRootAdministrationController,
@@ -127,6 +129,8 @@ export interface PrivateProjectSessionHost {
   readonly channelOutput?: PrivateRunChannelOutput
   readonly sourceRoots?: readonly string[]
   readonly allowResolutionNetwork?: boolean
+  readonly confirmResolutionNetwork?: (path: string) => Promise<boolean>
+  readonly onApproval?: (digest: string) => void
   readonly onAgentReadiness?: (report: PrivateAgentReadinessReport) => void
   readonly agentOverride?: NativeAcpClient
   readonly readAgentPreference?: () => string | undefined
@@ -451,8 +455,10 @@ function createSession(
         const createdBudget = createPrivateBunPreparationBudget(planningCancellation.signal)
         preparationBudget = createdBudget
         const executions = new Map<string, PrivateBunExecutionArtifact>()
+        const dependencySources: Record<string, PackageArtifactRef> = Object.create(null)
         let npmPreparation: Awaited<ReturnType<typeof reviewPrivateBunPreparation>> | undefined
         let supportDigest: Promise<string> | undefined
+        let networkConsent: Promise<boolean> | undefined
         const budget = createdBudget
 
         async function reviewPreparation(input: {
@@ -461,11 +467,11 @@ function createSession(
           classification: Exclude<PrivateBunPackageInput, { state: 'direct' }>
           previous: PrivateBunExecutionArtifact | undefined
           path: string
+          sourceKey: string
           label: string
           validate?: (captured: CapturedPackage, layout: PrivateBunExecutionLayout) => Promise<void>
         }) {
           const policy = dependencyPolicy!
-          const allowResolutionNetwork = host.allowResolutionNetwork === true
           const workspace = input.workspace === undefined ? {} : { workspace: input.workspace }
           supportDigest ??= Promise.all([
             host.backend.inspectSupport(),
@@ -484,12 +490,17 @@ function createSession(
             limits: policy.outputLimits,
             maxPreparations: policy.limits.maxPreparations,
             budget,
-            allowResolutionNetwork,
+            allowResolutionNetwork: () => {
+              if (host.allowResolutionNetwork === true) return true
+              networkConsent ??=
+                host.confirmResolutionNetwork?.(input.path) ?? Promise.resolve(false)
+              return networkConsent
+            },
             beforePrepare(unlocked) {
               if (unlocked) host.onResolution?.(input.path)
               host.onStage?.(`Preparing dependencies for ${input.label}`)
             },
-            prepare: () =>
+            prepare: (allowResolutionNetwork) =>
               preparePrivateBunPackage({
                 captured: input.source,
                 ...workspace,
@@ -505,6 +516,11 @@ function createSession(
               }),
           })
           try {
+            if (input.workspace !== undefined || input.sourceKey === '.')
+              dependencySources[input.sourceKey] = await publishCapturedPackage(
+                packageStoreRoot,
+                input.source,
+              )
             if (!reviewed.fresh) host.onStage?.(`Reusing approved dependencies for ${input.label}`)
           } catch (error) {
             await reviewed.captured.dispose()
@@ -587,6 +603,7 @@ function createSession(
                       classification,
                       previous: readPrivateAdmittedNpmPreparation(planningBase),
                       path: 'package.json',
+                      sourceKey: '.',
                       label: 'project dependency selectors',
                     })
                     return npmPreparation
@@ -755,6 +772,7 @@ function createSession(
                           request.packagePath,
                         ),
                         path: request.packagePath,
+                        sourceKey: request.packagePath,
                         label: packageLabel,
                         validate: (captured, layout) => validate(captured, layout.flowRoot),
                       })
@@ -837,6 +855,7 @@ function createSession(
               resolveRetainedPackageProjectObservation(aggregate, planning),
               recipes,
               npmPreparation?.execution,
+              Object.keys(dependencySources).length > 0 ? dependencySources : undefined,
             )
             budget.signal.throwIfAborted()
             const usedPreference = aggregate.usedAgentPreference
@@ -870,14 +889,26 @@ function createSession(
           planningBase,
           candidate,
           lockMode: request.lockMode,
-          beforePersistApplicable(applicable): void {
-            review = renderPrivateProjectPlanReview(applicable, undefined, recipes, usedPreference)
+          async beforePersistApplicable(applicable) {
+            review = renderPrivateProjectPlanReview(
+              applicable,
+              undefined,
+              recipes,
+              usedPreference,
+              await renderPrivateReviewSourceDiff(packageStoreRoot, applicable, budget.signal),
+            )
           },
         })
         budget.signal.throwIfAborted()
         await owner.verify()
         budget.signal.throwIfAborted()
-        if (result.state === 'unchanged') return Object.freeze({ state: 'unchanged' as const })
+        if (result.state === 'unchanged') {
+          if (host.onApproval !== undefined) {
+            await checkSource(owner.root, candidate)
+            host.onApproval(result.admissionDigest)
+          }
+          return Object.freeze({ state: 'unchanged' as const })
+        }
         if (review === undefined) throw new Error('applicable project Plan has no validated review')
         const publicResult = Object.freeze({
           state: 'applicable' as const,
@@ -932,8 +963,10 @@ function createSession(
           packageStoreRoot,
           planDigest: request.planDigest,
           allowAuthorityChanges: request.allowAuthorityChanges === true,
+          ...(host.onApproval === undefined ? {} : { checkSource }),
         })
         await owner.verify()
+        host.onApproval?.(receipt.admissionDigest)
         return Object.freeze(
           'admission' in receipt
             ? {
@@ -963,6 +996,18 @@ function createSession(
       void initiateClose().catch(() => undefined)
     },
   })
+
+  function checkSource(
+    root: typeof owner.root,
+    candidate: Parameters<typeof requireReviewedProjectSource>[1],
+  ): Promise<void> {
+    return requireReviewedProjectSource(
+      root,
+      candidate,
+      planningCancellation.signal,
+      host.sourceRoots,
+    )
+  }
 
   function enterOperation(): () => void {
     if (state !== 'open') {

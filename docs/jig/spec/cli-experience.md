@@ -42,6 +42,27 @@ They retain top-level help and version reporting for diagnosis.
 Development checks cannot interrupt an already-admitted owner continuation.
 These checks do not contact a registry or update software automatically.
 
+### Review during interactive Run
+
+When stdin, stdout, and stderr are terminals, ordinary `jig run` checks its reviewed inputs before selecting an invocation.
+An absent approval, changed working source, changed lock, or changed execution evidence can require review.
+Unchanged inputs reuse their approval without planning or prompting.
+Redirected streams, `--json`, application clients, and an inherited approval pin use retained approval.
+
+The terminal shows a bounded source diff, affected targets, and changes to execution authority.
+The source diff compares the previous approval with the exact retained proposal.
+Escape terminal controls in paths and changed lines. Mark omitted files and excerpts.
+Offer details from the same proposal without planning again.
+If the compact view omits policy, show the detailed review before accepting approval.
+
+Approval defaults to decline. Request fresh dependency resolution before it occurs.
+Request separate consent for new or changed resource delegations.
+Refusal, interruption, or a stale proposal starts no Flow.
+Report a known unavailable target without substituting a ready target.
+
+An affirmative decision pins the resulting approval through invocation selection and submission.
+Launch still checks current authority and support. Never retry a Run after uncertain dispatch or cleanup.
+
 ### Contract import
 
 `jig import-contract <jig:name|descriptor.json|npm:package> <new-directory>` is explicit offline authoring.
@@ -836,9 +857,8 @@ values or private paths.
 
 Guide the caller to inspect the approved input and channel declarations.
 Explain `--input` and `--receive` as corrective choices, not permission to replay
-uncertain work. Source edits need `jig review`. A rejection alone does not
-establish outdated approval. Run never inspects or approves live source to guess
-freshness.
+uncertain work. Source edits need approval through interactive Run or standalone review.
+A rejection alone does not establish outdated approval.
 
 Native Agent setup failures identify the selected client and a closed cause.
 Keep corrective guidance separate. Locate the selection at its captured Binding
@@ -1016,22 +1036,23 @@ authority or conceal cleanup uncertainty.
 
 When an effective invocation omits `--out`, a retained approved target declaring
 a read-write attachment receives a fresh packet destination in canonical
-operating-system temporary storage. Result-only targets stay stdout-only;
-unknown targets and unreviewed projects follow ordinary refusal handling without
-fabricated file requirements. Select the destination before file ownership or
-host-delegation reexecution and preserve both output and no-output decisions
-through every subsequent owner under the same retained admission.
+operating-system temporary storage. Result-only targets stay stdout-only.
+Unknown targets and unreviewed projects follow ordinary refusal handling without
+fabricated file requirements. Select the destination against the same pinned approval as the target.
+An interactive command can open its ordinary file owner before review when the eventual destination is still unknown.
+Preserve both output and no-output decisions through any subsequent owner.
+
 An explicit `--out DIR` replaces an entrypoint output default and retains exact
 destination semantics. Selection reserves nothing. Ordinary anchored-parent
 validation, input-root/protected-path exclusion and no-replace publication remain
 required, including for a known unavailable writable target. Invalid temporary
-parents refuse before dispatch with actionable `--out` guidance; there is no
-fallback or retry after work. Show the actual destination on stderr in human and
+parents refuse before dispatch with actionable `--out` guidance. Do not retry after work starts.
+
+Show the actual destination on stderr in human and
 machine modes. Preserve JSON/NDJSON framing, existing delivery fields and the
 terminal record's equality with saved `result.json` when a packet is written.
 Explain on the first-run path that operating-system cleanup may remove temporary
-packets. `--out` chooses a retained location; an existing destination is never
-overwritten.
+packets. `--out` chooses a retained location. An existing destination is never overwritten.
 
 Initial file-mapping refusal identifies the missing unbound read names, invalid
 mapping names, bound overrides and writable names needing a destination. Say
@@ -1070,7 +1091,7 @@ It may run the selected trusted Bubblewrap's bounded `--version` query.
 
 The display identifies its retained basis: source freshness, launch readiness
 and remote availability remain unchecked. Run still revalidates before execution.
-Changed or unchecked environments recommend `jig review`, not `jig run`.
+Changed or unchecked environments recommend standalone review.
 Unsafe, incompatible or busy state produces a bounded diagnostic without repair.
 Ordinary redirected inspection emits JSON. Explicit `--json` selects JSON, while `--flow` selects the Markdown presentation below.
 

@@ -1,6 +1,8 @@
 import { types as utilTypes } from 'node:util'
 import { canonicalJson, decodeJson1, JSON_1_LIMITS, type JsonValue } from '../json.js'
+import { capturedPackageSourceFingerprint } from '../package/capture.js'
 import { validateBindingAttachmentMapForInterfaces } from '../project/attachment-routes.js'
+import { type JigDefinition, normalizeJigDefinition } from '../project/author.js'
 import type { RunTargetIdentity } from '../project/package-project.js'
 import {
   type PrivateActivationRequest,
@@ -82,6 +84,11 @@ export interface PrivateActivationCandidateV5 {
   readonly activationMeaningDigest: string
   readonly resolutionInputDigest: string
   readonly planningObservationDigest: string
+  readonly mechanismDigest: string
+  readonly source: Pick<JigDefinition, 'flows' | 'bindings' | 'grants'>
+  readonly flowFingerprints: Readonly<Record<string, string>>
+  readonly dependencySources?: Readonly<Record<string, PackageArtifactRef>>
+  readonly usedAgentPreference: boolean
   readonly lockDigest: string
   readonly declarationArtifact: {
     readonly kind: 'author-closure/1'
@@ -151,6 +158,7 @@ export function createPrivateActivationCandidateV5(
   resolutionValue: unknown,
   recipeValue?: PrivateActivationRecipe | readonly PrivateActivationRecipe[],
   npmPreparation?: PrivateBunExecutionArtifact,
+  dependencySources?: Readonly<Record<string, PackageArtifactRef>>,
 ): PrivateActivationCandidateArtifactV5 {
   const retained = requirePrivateRetainedPackageProject(project)
   const resolution = requirePrivateRetainedResolutionObservation(resolutionValue)
@@ -224,9 +232,24 @@ export function createPrivateActivationCandidateV5(
       activationMeaningDigest,
       resolutionInputDigest: resolution.resolutionInputDigest,
       planningObservationDigest: resolution.planningObservationDigest,
+      mechanismDigest: resolution.mechanismDigest,
+      source: {
+        ...(retained.project.value.flows === undefined
+          ? {}
+          : { flows: retained.project.value.flows }),
+        ...(retained.project.value.bindings === undefined
+          ? {}
+          : { bindings: retained.project.value.bindings }),
+        ...(retained.project.value.grants === undefined
+          ? {}
+          : { grants: retained.project.value.grants }),
+      },
+      usedAgentPreference: retained.usedAgentPreference === true,
+      flowFingerprints: retained.flowFingerprints,
       lockDigest: privateProjectLocalLockDigest(lock),
       declarationArtifact: retained.declarationArtifact,
       ...(npmPreparation === undefined ? {} : { npmPreparation }),
+      ...(dependencySources === undefined ? {} : { dependencySources }),
       targets,
     },
     lock,
@@ -551,10 +574,9 @@ function normalizeCandidateV5(
   input: unknown,
   lock: PrivateProjectLocalLock,
 ): PrivateActivationCandidateV5 {
-  const hasNpmPreparation = Object.hasOwn(
-    plainObject(input, 'activation candidate/5'),
-    'npmPreparation',
-  )
+  const record = plainObject(input, 'activation candidate/5')
+  const hasNpmPreparation = Object.hasOwn(record, 'npmPreparation')
+  const hasDependencySources = Object.hasOwn(record, 'dependencySources')
   const root = exactObject(
     input,
     [
@@ -565,9 +587,14 @@ function normalizeCandidateV5(
       'activationMeaningDigest',
       'resolutionInputDigest',
       'planningObservationDigest',
+      'mechanismDigest',
+      'source',
+      'flowFingerprints',
+      'usedAgentPreference',
       'lockDigest',
       'declarationArtifact',
       ...(hasNpmPreparation ? ['npmPreparation'] : []),
+      ...(hasDependencySources ? ['dependencySources'] : []),
       'targets',
     ],
     'activation candidate/5',
@@ -604,6 +631,16 @@ function normalizeCandidateV5(
   if (declaration.kind !== 'author-closure/1') {
     throw new TypeError('declaration artifact kind must be author-closure/1')
   }
+  const source = normalizeJigDefinition(root.source)
+  if (Object.keys(source).some((key) => !['flows', 'bindings', 'grants'].includes(key)))
+    throw new TypeError('invalid review source selection')
+  if (
+    typeof root.usedAgentPreference !== 'boolean' ||
+    (root.usedAgentPreference && lock.agentOverride === undefined)
+  )
+    throw new TypeError('invalid reviewed Agent preference')
+  const localPackages = Object.keys(lock.packages).filter((path) => !path.startsWith('npm:'))
+  const fingerprints = exactObject(root.flowFingerprints, localPackages, 'Flow source fingerprints')
 
   const targets = normalizeCandidateTargets(root.targets, lock, 'activation candidate/5')
   const npmPreparation = hasNpmPreparation
@@ -612,6 +649,31 @@ function normalizeCandidateV5(
   const hasNpmPackages = Object.keys(lock.packages).some((path) => path.startsWith('npm:'))
   if (hasNpmPackages !== hasNpmPreparation || (hasNpmPreparation && !npmPreparation?.preparation))
     throw new TypeError('npm dependency preparation must cover the selected project dependencies')
+  const dependencySources = hasDependencySources
+    ? (Object.create(null) as Record<string, PackageArtifactRef>)
+    : undefined
+  if (dependencySources !== undefined) {
+    const raw = plainObject(root.dependencySources, 'captured dependency sources')
+    const prepared = new Map(
+      targets.flatMap(({ request, disposition }) =>
+        disposition.state === 'ready' && disposition.execution.preparation !== undefined
+          ? [[request.packagePath, disposition.execution.preparation.sourceDigest] as const]
+          : [],
+      ),
+    )
+    if (npmPreparation?.preparation) prepared.set('.', npmPreparation.preparation.sourceDigest)
+    if (Reflect.ownKeys(raw).length === 0 || Reflect.ownKeys(raw).length > prepared.size)
+      throw new TypeError('invalid captured dependency sources')
+    for (const path of Reflect.ownKeys(raw)) {
+      if (typeof path !== 'string') throw new TypeError('invalid captured dependency source path')
+      const source = normalizePackageArtifactRef(
+        dataField(raw, path, 'captured dependency sources'),
+      )
+      if (source.digest !== prepared.get(path))
+        throw new TypeError('captured dependency source does not match the reviewed preparation')
+      dependencySources[path] = source
+    }
+  }
   const observedSemanticDigest = requireDigest(root.observedSemanticDigest, 'observed semantic')
   const activationMeaningDigest = requireDigest(root.activationMeaningDigest, 'activation meaning')
   const expectedActivationMeaning = computeActivationMeaningDigest(observedSemanticDigest, targets)
@@ -632,6 +694,17 @@ function normalizeCandidateV5(
     activationMeaningDigest,
     resolutionInputDigest,
     planningObservationDigest,
+    mechanismDigest: requireDigest(root.mechanismDigest, 'host mechanism'),
+    source,
+    flowFingerprints: Object.freeze(
+      Object.fromEntries(
+        localPackages.map((path) => [
+          path,
+          requireDigest(fingerprints[path], 'Flow source fingerprint'),
+        ]),
+      ),
+    ),
+    usedAgentPreference: root.usedAgentPreference,
     lockDigest,
     declarationArtifact: Object.freeze({
       kind: 'author-closure/1' as const,
@@ -639,6 +712,9 @@ function normalizeCandidateV5(
       package: normalizePackageArtifactRef(declaration.package),
     }),
     ...(npmPreparation === undefined ? {} : { npmPreparation }),
+    ...(dependencySources === undefined
+      ? {}
+      : { dependencySources: Object.freeze(dependencySources) }),
     targets,
   })
 }

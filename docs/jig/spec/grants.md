@@ -151,9 +151,10 @@ construction and retained identity. Review never silently substitutes Agents.
 
 ## Review and admission
 
-`jig review` shows changes to recipients and effective policies, including
-destinations, credential references and limits. Confirming that exact plan
-admits the complete project revision atomically. No Flow runs during admission.
+Review shows changes to recipients and effective policies, including destinations, credential references and limits.
+Interactive `jig run` requests separate consent for new or changed grants.
+Confirming the exact plan admits the complete project revision atomically.
+No Flow runs during admission.
 
 Noninteractive `--yes` alone cannot admit new or changed resource delegations.
 After checking the displayed changes, trusted automation may use

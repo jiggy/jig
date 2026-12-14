@@ -17,9 +17,11 @@ export async function captureGrantSource(root: PrivateProjectRoot, selection?: P
     invalid('PROJECT_GRANTS_LIMIT', 'grant catalog exceeds 256 entries', 'jig.ts')
   const grants: Record<string, GrantPolicy> = Object.create(null)
   const files: Record<string, PrivateAgentSourceLocation> = Object.create(null)
+  const contents = new Map<string, Uint8Array>()
   let bytes = 0
   for (const member of source.members) {
     const content = await source.read(member, 32768)
+    contents.set(member.projectPath, content)
     bytes += content.byteLength
     if (bytes > 1048576) invalid('PROJECT_GRANTS_LIMIT', 'grant catalog exceeds 1 MiB', 'jig.ts')
     try {
@@ -42,6 +44,7 @@ export async function captureGrantSource(root: PrivateProjectRoot, selection?: P
   return Object.freeze({
     grants: Object.freeze(grants),
     files: Object.freeze(files),
+    contents,
     observations: source.observations,
     verify: source.verify,
   })

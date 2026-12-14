@@ -118,7 +118,7 @@ describe('private Bun dependency evidence', () => {
           maxPreparations: 1,
           budget,
           path: 'package.json',
-          allowResolutionNetwork: false,
+          allowResolutionNetwork: () => false,
           beforePrepare() {
             installs++
           },

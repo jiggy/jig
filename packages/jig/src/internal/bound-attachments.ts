@@ -72,7 +72,7 @@ export function normalizeBoundAttachments(value: unknown): BoundAttachments {
 export async function captureBoundAttachments(
   root: PrivateProjectRoot,
   selections: Readonly<Record<string, string>>,
-  storeRoot: PrivateFileLocation,
+  storeRoot?: PrivateFileLocation,
 ): Promise<BoundAttachments> {
   const sources = normalizeBindingAttachments(selections)
   let parent: number | undefined
@@ -98,11 +98,13 @@ export async function captureBoundAttachments(
           async dispose() {},
         }
         const digest = await packageDigest(files, (file) => backing.stream(file.path))
-        const captured = createCapturedPackage(`attachment ${item.name}`, files, digest, backing)
-        const stored = await publishCapturedPackage(storeRoot, captured)
+        if (storeRoot !== undefined) {
+          const captured = createCapturedPackage(`attachment ${item.name}`, files, digest, backing)
+          await publishCapturedPackage(storeRoot, captured)
+        }
         output[item.name] = {
           source: sources[item.name]!,
-          digest: stored.digest,
+          digest,
           files: item.files.map(({ path, input: { bytes, digest } }) => ({ path, bytes, digest })),
         }
       }

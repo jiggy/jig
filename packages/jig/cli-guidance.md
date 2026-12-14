@@ -145,6 +145,15 @@ All selected domain requirements still apply.
   A supplied approval pin keeps its separate stale-selection checks.
   Never imply earlier consent when no revision was approved.
 
+  Ordinary interactive Run checks its retained source and execution inputs.
+  First use or a mismatch invokes the same planner as standalone review.
+  Present the retained source diff, affected targets and changed grants on stderr.
+  Details expand the same proposal. Consent for fresh resolution and changed
+  grants stays separate from approval. An interrupted or declined review cannot launch.
+
+  Pin the resulting admission through ordinary invocation selection and submission.
+  Redirected, JSON and inherited-pin paths retain their existing approval rules.
+
   Cancellation requested and cleanup confirmed are separate facts. Acquisition
   reports Jig runtime verification, operator resource configuration, and
   project-state recovery separately. Capturing configuration does not verify a

@@ -33,14 +33,16 @@ that no core data reaches it. Unconfirmed fencing or cleanup remains a failure.
 
 Project evaluation, the fixed dependency installer, HTTP request worker, and Agent
 provider worker use the same containment mechanism in separate scopes. The
-preparation worker inherits networking only during `jig review`; supplied
-locks are validated before the fixed installer's first fetch. Without an
-authored lock, `--allow-resolution-network` explicitly permits dependency-
-selected requests before graph validation, including private-network and
-loopback destinations reachable from the host. This is not egress filtering.
-Failed or declined review cannot undo requests already made. The permission
-lasts only for that review; `--yes` is separate Run-admission approval. Known
-unsupported root declarations are rejected first; the resolved graph must
+preparation worker inherits networking only during review.
+Jig validates supplied locks before the fixed installer's first fetch.
+Without an authored lock, interactive Run asks before fresh resolution.
+Standalone review uses `--allow-resolution-network` for that permission.
+Resolution may contact dependency-selected private-network or loopback destinations before graph validation.
+Failed or declined review cannot undo requests already made.
+
+Resolution permission applies only to that review.
+Run approval and new or changed resource delegations require separate consent.
+Jig rejects known unsupported root declarations first. The resolved graph must
 pass the usual source/integrity policy before frozen installation and
 admission. Bun sees only captured manifests, the lock, and bounded declared
 workspace-root patch files during installation, not other authored configuration
@@ -341,7 +343,7 @@ or fair-share scheduling. Every child's deadline is capped by the root deadline.
 The fixed reservation policy is part of the admitted launch identity; changing
 it requires review, not silent reuse of an earlier admission.
 
-After bounded project capture, one `jig review` dependency-planning phase uses
+After bounded project capture, one review dependency-planning phase uses
 one 180-second cancellation deadline, performs at most 16 distinct dependency
 preparations, and accepts at most 256 MiB of prepared file content across
 them. Each contained preparation has the earlier 60-second hard deadline.

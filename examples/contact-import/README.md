@@ -8,16 +8,14 @@ The importer calls the same mapping slot in all three configurations.
 ## Try it
 
 With Jig installed on a [supported host](https://jig.md/start/), run from this
-directory. The default review selects only the code implementation: no Agent
-installation or login is needed for the first preview.
+directory. The default selection uses the code implementation without an Agent login.
 
 ```sh
-jig review --allow-resolution-network
 jig run
 ```
 
-The CSV parser is an ordinary declared dependency. The resolution flag permits
-fresh dependency resolution during this review; inspect and approve the result.
+The CSV parser is an ordinary declared dependency.
+Jig asks before fresh dependency resolution. Inspect and approve the proposed revision.
 The reviewed entrypoint supplies the fixture, read attachment and one-minute deadline.
 Because this Flow declares a forwarded preview artifact, Jig chooses a fresh packet directory in
 operating-system temporary storage and reports it on stderr. Repeating `jig run`
@@ -50,7 +48,7 @@ export default defineJig({
 Review this change before invoking `binding:agent` or `binding:mixed`:
 
 ```sh
-jig review --allow-resolution-network
+jig run
 ```
 
 Review checks the selected client after you enable the Agent routes.

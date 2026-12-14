@@ -525,7 +525,7 @@ export interface PrivateActivationReviewPlan {
 }
 
 export type PrivateActivationPlanResult =
-  | { readonly state: 'unchanged' }
+  | { readonly state: 'unchanged'; readonly admissionDigest: string }
   | ({ readonly state: 'applicable' } & PrivateActivationReviewPlan)
 
 export interface PrivateActivationAdmissionReceipt {
@@ -536,7 +536,11 @@ export interface PrivateActivationAdmissionReceipt {
 
 export type PrivateActivationApplyReceipt =
   | ({ readonly operation: 'admission' } & PrivateActivationAdmissionReceipt)
-  | { readonly operation: 'lock-repair'; readonly planDigest: string }
+  | {
+      readonly operation: 'lock-repair'
+      readonly planDigest: string
+      readonly admissionDigest: string
+    }
 
 /** Exclusive, process-held authority for one project coordinator generation. */
 export interface PrivateProjectCoordinator {
@@ -766,7 +770,7 @@ export async function publishPrivateActivationReviewPlan(input: {
   readonly candidate: PrivateActivationCandidateArtifactV5
   readonly lockMode: 'update' | 'locked'
   /** A private pre-commit display gate. Throwing rolls back Candidate and Plan publication. */
-  readonly beforePersistApplicable?: (review: PrivateActivationReviewPlan) => void
+  readonly beforePersistApplicable?: (review: PrivateActivationReviewPlan) => void | Promise<void>
 }): Promise<PrivateActivationPlanResult> {
   requireLockMode(input.lockMode)
   const planningBase = requirePrivateActivationPlanningBase(input.planningBase)
@@ -3449,6 +3453,10 @@ export async function applyPrivateActivationReviewPlan(input: {
   readonly projectRoot: string | PrivateProjectRoot
   readonly packageStoreRoot: PrivateFileLocation
   readonly planDigest: string
+  readonly checkSource?: (
+    root: PrivateProjectRoot,
+    candidate: PrivateActivationCandidateArtifactV5,
+  ) => Promise<void>
 }): Promise<PrivateActivationApplyReceipt> {
   requireDigest(input.planDigest, 'review plan')
   const owner = await openStateOwner(input.projectRoot, false)
@@ -3457,6 +3465,7 @@ export async function applyPrivateActivationReviewPlan(input: {
   try {
     const historical = loadAppliedPlanReceipt(owner.database, input.planDigest, owner.root)
     if (historical !== null) {
+      if (input.checkSource !== undefined) stale('reviewed plan was already applied')
       await owner.finish()
       return historical
     }
@@ -3487,7 +3496,10 @@ export async function applyPrivateActivationReviewPlan(input: {
 
     const receipt = await immediate(owner, async () => {
       const raced = loadAppliedPlanReceipt(owner.database, input.planDigest, owner.root)
-      if (raced !== null) return raced
+      if (raced !== null) {
+        if (input.checkSource !== undefined) stale('reviewed plan was already applied')
+        return raced
+      }
 
       const currentPlanRow = requirePlanRow(owner.database, input.planDigest)
       const currentCandidateRow = requireCandidateRow(
@@ -3512,6 +3524,7 @@ export async function applyPrivateActivationReviewPlan(input: {
           ? null
           : requireAdmissionRow(owner.database, admissionHead.revision).admission_digest
       if (currentBase !== plan.baseGeneration) stale('reviewed base generation is no longer active')
+      await input.checkSource?.(owner.root, candidate)
 
       const proposedLock = encodePrivateProjectLocalLock(candidate.lock)
       if (plan.operation === 'lock-repair') {
@@ -3553,6 +3566,7 @@ export async function applyPrivateActivationReviewPlan(input: {
         return Object.freeze({
           operation: 'lock-repair' as const,
           planDigest: input.planDigest,
+          admissionDigest: active.admissionDigest,
         })
       }
 
@@ -5007,6 +5021,7 @@ export async function inspectPrivateApprovedProject(
   onCandidate?: (
     candidate: PrivateActivationCandidateArtifactV5,
     store: PrivateFileLocation,
+    root: PrivateProjectRoot,
   ) => void | Promise<void>,
   flowContext?: FlowInspectionOptions & {
     onScope?: (scope: FlowContextOptions) => void
@@ -5268,11 +5283,46 @@ export async function inspectPrivateApprovedProject(
     await onCandidate?.(
       candidate,
       descriptorChild(owner.directory, PRIVATE_PACKAGE_STORE_DIRECTORY),
+      owner.root,
     )
     return result
   } finally {
     await owner.dispose()
   }
+}
+
+/** Snapshot the approval and check working inputs without opening the execution coordinator. */
+export async function inspectPrivateRunApproval(
+  directory: string,
+  matches: (
+    root: PrivateProjectRoot,
+    candidate: PrivateActivationCandidateArtifactV5,
+  ) => Promise<boolean>,
+): Promise<{ readonly approval: string; readonly current: boolean } | undefined> {
+  let approval: string | undefined
+  let current = false
+  await inspectPrivateApprovedProject(
+    directory,
+    undefined,
+    undefined,
+    false,
+    (digest) => {
+      approval = digest
+    },
+    async (candidate, _store, root) => {
+      try {
+        const lock = await observeVisibleLock(root)
+        current =
+          lock.state === 'present' &&
+          lock.digest === candidate.candidate.lockDigest &&
+          (await matches(root, candidate))
+      } catch (error) {
+        if (!(error instanceof CheckError)) throw error
+        // The planner owns the actionable diagnostic for invalid working source.
+      }
+    },
+  )
+  return approval === undefined ? undefined : { approval, current }
 }
 
 async function openStateOwner(
@@ -6128,6 +6178,10 @@ function sameCandidateMeaning(
 ): boolean {
   return (
     left.candidate.activationMeaningDigest === right.candidate.activationMeaningDigest &&
+    left.candidate.declarationArtifact.package.digest ===
+      right.candidate.declarationArtifact.package.digest &&
+    left.candidate.mechanismDigest === right.candidate.mechanismDigest &&
+    left.candidate.usedAgentPreference === right.candidate.usedAgentPreference &&
     sameBytes(
       canonicalJson((left.candidate.npmPreparation ?? null) as unknown as JsonValue),
       canonicalJson((right.candidate.npmPreparation ?? null) as unknown as JsonValue),
@@ -6141,7 +6195,7 @@ async function classifyAndPersistPrivateActivationReview(
   candidate: PrivateActivationCandidateArtifactV5,
   admissionHead: AdmissionHeadRow,
   lockMode: 'update' | 'locked',
-  beforePersistApplicable?: (review: PrivateActivationReviewPlan) => void,
+  beforePersistApplicable?: (review: PrivateActivationReviewPlan) => void | Promise<void>,
 ): Promise<PrivateActivationPlanResult> {
   if (candidateRow.candidate_digest !== privateActivationCandidateDigestV5(candidate)) {
     corrupt('review classification candidate row differs from its proposed Candidate/5')
@@ -6177,7 +6231,10 @@ async function classifyAndPersistPrivateActivationReview(
     if (sameMeaning && sameLock) operation = visibleExact ? 'unchanged' : 'lock-repair'
   }
 
-  if (operation === 'unchanged') return Object.freeze({ state: 'unchanged' as const })
+  if (operation === 'unchanged') {
+    if (baseGeneration === null) corrupt('unchanged plan requires an approval')
+    return Object.freeze({ state: 'unchanged' as const, admissionDigest: baseGeneration })
+  }
   const plan = createPrivateActivationPlanV2({
     candidate,
     candidateRevision: safeRevision(candidateRow.revision),
@@ -6198,7 +6255,7 @@ async function classifyAndPersistPrivateActivationReview(
     baseCandidate,
     candidate,
   })
-  beforePersistApplicable?.(applicable)
+  await beforePersistApplicable?.(applicable)
   persistReviewPlan(owner.database, {
     plan_digest: planDigest,
     candidate_revision: candidateRow.revision,
@@ -6778,6 +6835,7 @@ async function reacquireCandidateArtifacts(
     const digests = new Set([
       ...snapshotDigests,
       candidate.candidate.declarationArtifact.package.digest,
+      ...Object.values(candidate.candidate.dependencySources ?? {}).map(({ digest }) => digest),
       ...(candidate.candidate.npmPreparation === undefined
         ? []
         : [

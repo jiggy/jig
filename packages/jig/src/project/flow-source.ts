@@ -6,7 +6,11 @@ import {
   openPrivateSourceChild,
   statPrivateChild,
 } from '../internal/descriptor-files.js'
-import { type CapturedPackage, captureOpenedPackageDirectory } from '../package/capture.js'
+import {
+  type CapturedPackage,
+  captureOpenedPackageDirectory,
+  inspectPackageSourceFingerprint,
+} from '../package/capture.js'
 import {
   type InspectedPackage,
   inspectCapturedPackage,
@@ -33,6 +37,12 @@ const MAX_MEMBERS = 65_536
 const MAX_ROOT_ENTRIES = 262_144
 const MAX_ROOT_NAME_BYTES = 16 * 1024 * 1024
 const GLOB_CHARACTERS = /[*?[\]{}]/
+const flowPackageSelection = {
+  includes: (path: string) =>
+    !path.split('/').some((part) => part === 'node_modules' || isProtectedProjectPath(part)),
+  maximumFiles: 65_536,
+  maximumBytes: 4_294_967_296,
+}
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
 export interface FlowMemberProvenance {
@@ -128,10 +138,13 @@ export async function captureOpenedFlowSource(
   for (let attempt = 1; attempt <= CAPTURE_ATTEMPTS; attempt += 1) {
     const captured: CapturedFlowMember[] = []
     try {
+      const visit: VisitFlowSource = async (directory, provenance) => {
+        captured.push(await captureMember(directory, provenance, prepare))
+      }
       const observations =
         normalized.kind === 'discover'
-          ? await captureDiscovered(project, normalized.roots, captured, prepare)
-          : await captureExact(project, normalized.paths, captured, prepare)
+          ? await captureDiscovered(project, normalized.roots, visit)
+          : await captureExact(project, normalized.paths, visit)
       await project.verify()
       captured.sort((left, right) =>
         compareProjectPaths(left.provenance.projectPath, right.provenance.projectPath),
@@ -171,11 +184,47 @@ export function deriveDirectRunTargetCandidates(
   )
 }
 
+type VisitFlowSource = (directory: FileHandle, provenance: FlowMemberProvenance) => Promise<void>
+
+/** Compare discovery and file metadata using the same scope as exact byte capture. */
+export async function inspectFlowSource(
+  root: PrivateProjectRoot,
+  source: ProjectSource | undefined,
+  visit: (
+    path: string,
+    fingerprint: string,
+    capture: (manifestOnly?: boolean) => Promise<CapturedPackage>,
+  ) => Promise<void>,
+): Promise<void> {
+  const normalized = validateSource(source)
+  if (normalized === undefined) return
+  const inspect: VisitFlowSource = async (directory, { projectPath }) => {
+    await visit(
+      projectPath,
+      await inspectPackageSourceFingerprint(projectPath, directory, flowPackageSelection),
+      (manifestOnly) =>
+        captureOpenedPackageDirectory(
+          projectPath,
+          directory,
+          manifestOnly
+            ? {
+                includes: (path) => path === 'package.json',
+                maximumFiles: 1,
+                maximumBytes: 1024 * 1024,
+              }
+            : flowPackageSelection,
+        ),
+    )
+  }
+  if (normalized.kind === 'discover') await captureDiscovered(root, normalized.roots, inspect)
+  else await captureExact(root, normalized.paths, inspect)
+  await root.verify()
+}
+
 async function captureDiscovered(
   project: OpenDirectory & { readonly requestedPath: string },
   roots: readonly string[],
-  captured: CapturedFlowMember[],
-  prepare?: PrepareCapturedFlow,
+  visit: VisitFlowSource,
 ): Promise<readonly FlowDiscoveryObservation[]> {
   const observations: DiscoveryObservation[] = []
   const physicalRoots = new Map<string, string>()
@@ -200,7 +249,7 @@ async function captureDiscovered(
       physicalRoots.set(rootIdentity, root)
       observations.push({ root, fingerprint })
       for (const name of fingerprint.selectedNames) {
-        if (captured.length >= MAX_MEMBERS) {
+        if (physicalMembers.size >= MAX_MEMBERS) {
           invalid('PROJECT_SOURCE_LIMIT', `Flow source exceeds ${MAX_MEMBERS} members`, root)
         }
         const projectPath = `${root}/${name}`
@@ -217,17 +266,11 @@ async function captureDiscovered(
             )
           }
           physicalMembers.set(identity, projectPath)
-          captured.push(
-            await captureMember(
-              member.handle,
-              {
-                membership: 'discovered',
-                configuredRoot: root,
-                projectPath,
-              },
-              prepare,
-            ),
-          )
+          await visit(member.handle, {
+            membership: 'discovered',
+            configuredRoot: root,
+            projectPath,
+          })
         } finally {
           await member.handle.close().catch(() => undefined)
         }
@@ -237,7 +280,6 @@ async function captureDiscovered(
     }
   }
 
-  assertUniqueMembers(captured)
   for (const observation of observations) {
     await verifyDiscoveryObservation(project.handle, observation)
   }
@@ -260,8 +302,7 @@ async function captureDiscovered(
 async function captureExact(
   project: OpenDirectory & { readonly requestedPath: string },
   paths: readonly string[],
-  captured: CapturedFlowMember[],
-  prepare?: PrepareCapturedFlow,
+  visit: VisitFlowSource,
 ): Promise<readonly FlowExactObservation[]> {
   const physicalMembers = new Map<string, string>()
   const observations: ExactObservation[] = []
@@ -280,21 +321,11 @@ async function captureExact(
       }
       physicalMembers.set(identity, projectPath)
       observations.push({ path: projectPath, identity })
-      captured.push(
-        await captureMember(
-          member.handle,
-          {
-            membership: 'exact',
-            projectPath,
-          },
-          prepare,
-        ),
-      )
+      await visit(member.handle, { membership: 'exact', projectPath })
     } finally {
       await member.handle.close().catch(() => undefined)
     }
   }
-  assertUniqueMembers(captured)
   for (const observation of observations) {
     const current = await reopenObservedDirectory(project.handle, observation.path)
     if (current === undefined)
@@ -317,20 +348,18 @@ async function captureMember(
 ): Promise<CapturedFlowMember> {
   let captured: CapturedPackage | undefined
   try {
-    captured = await captureOpenedPackageDirectory(provenance.projectPath, handle, {
-      includes: (path) =>
-        !path.split('/').some((part) => part === 'node_modules' || isProtectedProjectPath(part)),
-      maximumFiles: 65_536,
-      maximumBytes: 4_294_967_296,
-    })
+    captured = await captureOpenedPackageDirectory(
+      provenance.projectPath,
+      handle,
+      flowPackageSelection,
+    )
     if (await prepare?.(handle, provenance, captured)) {
       await captured.dispose()
-      captured = await captureOpenedPackageDirectory(provenance.projectPath, handle, {
-        includes: (path) =>
-          !path.split('/').some((part) => part === 'node_modules' || isProtectedProjectPath(part)),
-        maximumFiles: 65_536,
-        maximumBytes: 4_294_967_296,
-      })
+      captured = await captureOpenedPackageDirectory(
+        provenance.projectPath,
+        handle,
+        flowPackageSelection,
+      )
       // Recheck freshness after publication and recapture, without executing a compiler twice.
       if (await prepare!(handle, provenance, captured))
         sourceChanged('generated source changed again during capture', provenance.projectPath)

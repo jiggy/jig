@@ -5,6 +5,7 @@ import {
   main,
   type PrivateCliCommandHost,
   privateCliCommandLifetimeMs,
+  privateCliInteractiveRun,
   privateCliPrepareArguments,
   privateCliRequiresHost,
   privateCliSavedResultInspection,
@@ -28,6 +29,7 @@ import {
   withPrivateInstallationVerification,
 } from './internal/installation-verification.js'
 import {
+  inspectPrivateInstalledRunApproval,
   openPrivateInstalledBunHost,
   openPrivateInstalledDeclarationEvaluator,
   privateInstalledEnvironmentCheck,
@@ -107,17 +109,21 @@ async function runPrivateInstalledCli(
     )
     return exit(2)
   }
-  const prepared = await privateCliPrepareArguments(arguments_, {
+  const preparation = {
     runArgumentsPrepared: preparedMarker === '1',
     ...(selectedAdmission === undefined ? {} : { expectedAdmissionDigest: selectedAdmission }),
     ...(signal === undefined ? {} : { signal }),
-  })
-  if ('exitCode' in prepared) return exit(prepared.exitCode)
-  arguments_ = prepared.arguments
+  }
+  const reviewBeforeRun = privateCliInteractiveRun(arguments_, preparation)
+  if (!reviewBeforeRun) {
+    const prepared = await privateCliPrepareArguments(arguments_, preparation)
+    if ('exitCode' in prepared) return exit(prepared.exitCode)
+    arguments_ = prepared.arguments
+    if (arguments_[0] === 'run') process.env.JIG_PRIVATE_RUN_PREPARED = '1'
+    if (selectedAdmission === undefined && prepared.admissionDigest !== undefined)
+      process.env.JIG_PRIVATE_RUN_ADMISSION = prepared.admissionDigest
+  }
   if (privateCliSavedResultInspection(arguments_)) return runWithEnvironment(arguments_, {}, signal)
-  if (arguments_[0] === 'run') process.env.JIG_PRIVATE_RUN_PREPARED = '1'
-  if (selectedAdmission === undefined && prepared.admissionDigest !== undefined)
-    process.env.JIG_PRIVATE_RUN_ADMISSION = prepared.admissionDigest
   let verification: string | undefined
   try {
     verification = privateCliVerification(arguments_)
@@ -281,6 +287,12 @@ async function runWithEnvironment(
   try {
     const declarationOnly = arguments_[0] === 'check' || arguments_[0] === 'types'
     const recovery = declarationOnly ? undefined : privateFileRecovery()
+    const reviewBeforeRun = privateCliInteractiveRun(arguments_, {
+      runArgumentsPrepared: process.env.JIG_PRIVATE_RUN_PREPARED === '1',
+      ...(process.env.JIG_PRIVATE_RUN_ADMISSION === undefined
+        ? {}
+        : { expectedAdmissionDigest: process.env.JIG_PRIVATE_RUN_ADMISSION }),
+    })
     const commandLifetimeMs = privateCliCommandLifetimeMs(
       arguments_,
       process.stdin.isTTY === true &&
@@ -289,8 +301,9 @@ async function runWithEnvironment(
         process.env.TERM !== 'dumb',
       process.stderr.isTTY === true,
       process.stdout.isTTY === true,
+      reviewBeforeRun,
     )
-    if (recovery === undefined && privateNeedsFileOwner(arguments_)) {
+    if (recovery === undefined && privateNeedsFileOwner(arguments_, reviewBeforeRun)) {
       return await privateOwnFileCommand(
         [executablePath, ...BUN_POLICY, installedCliPath],
         arguments_,
@@ -327,6 +340,13 @@ async function runWithEnvironment(
         return exit(0)
       }
       const host: PrivateCliCommandHost = Object.freeze({
+        inspectRunApproval: (project: string, signal?: AbortSignal) =>
+          inspectPrivateInstalledRunApproval(
+            location,
+            operatorEnvironment,
+            project,
+            signal ?? new AbortController().signal,
+          ),
         generateProjectTypes: async (project: string, signal?: AbortSignal) =>
           generateProjectTypes(
             project,
@@ -408,6 +428,10 @@ async function runWithEnvironment(
                 ...(options?.onAgentSelection === undefined
                   ? {}
                   : { onAgentSelection: options.onAgentSelection }),
+                ...(options?.onApproval === undefined ? {} : { onApproval: options.onApproval }),
+                ...(options?.confirmResolutionNetwork === undefined
+                  ? {}
+                  : { confirmResolutionNetwork: options.confirmResolutionNetwork }),
                 ...(options?.generateContracts ? { generateContracts: true } : {}),
                 ...(options?.onGeneration ? { onGeneration: options.onGeneration } : {}),
                 ...(options?.runTimeoutMs === undefined

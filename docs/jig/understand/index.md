@@ -92,8 +92,9 @@ The machinery enforcing them must still uphold its promises.
 
 ![Editable source goes through jig review and approval before jig run executes the accepted revision. Jig validates the result and settles owned work before returning an outcome or failure.](../start/review-run.svg)
 
-`jig review` captures proposed source and configuration for inspection and approval.
-`jig run` executes the accepted revision with its configured powers.
+Interactive `jig run` offers review on first use and after changes.
+Standalone `jig review` lets you approve before starting a separate Run.
+Execution uses the exact accepted revision with its configured powers.
 Replacing the classifier can leave the caller's code intact, but still requires review.
 A matching interface does not authorize changed bytes.
 

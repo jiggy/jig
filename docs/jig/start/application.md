@@ -33,7 +33,7 @@ node app.mjs
 ```
 
 Inspect and approve the revision before running the application.
-The network flag has the [same preparation meaning](./index.md#2-review-and-approve) as in the first tutorial.
+The [resolution flag](../build/dependencies.md#fresh-resolution-and-network-access) permits fresh resolution if this review needs it.
 After the greeting modification, expect `Welcome, Ada!`.
 Change `input: 'Ada'` to `input: 'Grace'` and run `node app.mjs` again to see `Welcome, Grace!`.
 A new input uses the same approval. Changes to the method, its dependencies, or project configuration need review.

@@ -83,6 +83,7 @@ export interface PrivatePackageResolutionObservation {
   readonly semanticDigest: string
   readonly resolutionInputDigest: string
   readonly planningObservationDigest: string
+  readonly mechanismDigest: string
   readonly targets: readonly PrivateResolvedTargetObservation[]
 }
 
@@ -324,6 +325,7 @@ export function resolveLinkedPackageProjectObservation(
     semanticDigest: privateDomainDigest('JIG-Package-Project-Observed-Semantics/1', semanticValue),
     resolutionInputDigest,
     planningObservationDigest: snapshot.digest,
+    mechanismDigest: snapshot.mechanismDigest,
     targets: Object.freeze(targets),
   })
 }

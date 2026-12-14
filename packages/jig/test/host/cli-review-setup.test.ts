@@ -107,6 +107,41 @@ export default defineBinding({package: 'flows/agent', slots: {native: {kind: 'ac
 }
 
 describe.serial('installed review setup with actual configuration evaluation', () => {
+  test('interactive review requests authority separately and never launches an unavailable target', async () => {
+    await fixture(async (root, command) => {
+      await codeProject(root)
+      const initial = await command(['review', '--yes'])
+      expect(initial.code, initial.stderr).toBe(0)
+      await addUnavailableAgent(root, true)
+      const result = await settleTestCommand(
+        Bun.spawn(
+          [
+            process.env.PYTHON ?? 'python3',
+            join(import.meta.dir, '../fixtures/installed-interactive-run.py'),
+            join(installedBunLocation.releaseRoot, 'bin/jig'),
+            'unavailable',
+          ],
+          {
+            cwd: root,
+            env: {
+              ...foundationEnvironment(),
+              CLAUDE_PATH: join(root, 'absent-claude'),
+              CODEX_PATH: join(root, 'absent-codex'),
+            },
+            stdin: 'ignore',
+            stdout: 'pipe',
+            stderr: 'pipe',
+          },
+        ),
+        { evidence: join(root, 'interactive'), timeoutMs: 180_000 },
+      )
+      expect(result.code, result.stderr).toBe(0)
+      expect(result.stdout).toContain(
+        'Installed unavailable target and separate authority decisions',
+      )
+    })
+  }, 240_000)
+
   test('code-only and fully pinned reviews ignore valid and invalid preferences', async () => {
     await fixture(async (root, command) => {
       await codeProject(root)

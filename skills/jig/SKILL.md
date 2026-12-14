@@ -20,8 +20,8 @@ Look for the caller and slot that select the next step. If several callers selec
 If one caller needs a different child in an existing slot, point that caller to a Binding with the desired slot selection.
 Follow the relevant declaration or focused command to the source. Use the [inspection guide](reference/build/results.md#inspect-source-behavior) for deeper route questions.
 
-After editing, run `jig check --diff` to compare configured changes with the last local approval.
-Use `jig check` before the first approval. Read the [composition check guide](reference/build/results.md#check-working-composition) for its scope.
+To compare configured routes without requesting approval, use `jig check --diff` after the first approval.
+Use `jig check` for a working-tree check without a comparison. See the [composition check guide](reference/build/results.md#check-working-composition).
 
 ## 1. Establish the task and available support
 
@@ -96,7 +96,8 @@ Complete this step when the project expresses the intended method, configuration
 ## 4. Review and execute the intended revision
 
 Read the relevant [review and execution policy](reference/spec/project-policy.md) before changing authority or starting work.
-Inspect the source and proposed changes during `jig review`.
+Inspect the source and proposed changes during interactive `jig run` or standalone `jig review`.
+Use standalone review before running through a script or the application client.
 Use the authorization already supplied when deciding whether to approve that exact revision.
 Use `--yes` only when that approval is already authorized.
 When authorization is missing, present the concrete proposed changes for the operator's decision.
