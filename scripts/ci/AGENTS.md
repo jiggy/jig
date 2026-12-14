@@ -23,11 +23,16 @@ preparation never becomes a consumer requirement.
   Production image decoding uses a disposable process. The portable suite owns
   its lifetime and fallback cases. Those checks do not qualify the thread experiment.
 - `host-scope.mjs` selects complete Linux and Apple Silicon qualification.
-  A verified two-parent PR merge can omit native jobs for an entirely independent delta. That delta must contain only site
-  files, non-specification documentation, Python SDK/reporting files, or
-  reviewed root/agent guidance. The shared Reporting descriptor remains a native
-  input. Source, build, workflow, specification, mixed, unknown or unverifiable
-  inputs require complete Linux and Apple Silicon. Manual execution is always full.
+  A verified two-parent PR merge can omit native jobs for an entirely independent delta.
+  Eligible paths cover site, non-specification documentation, Python Reporting files, and specified guidance.
+  The shared Reporting descriptor remains a native input.
+
+  Source, build, workflow, specification, and unknown inputs require full execution.
+  Unverified changes and manual execution also require full execution.
+  Both sides of a move count as changes. Linked, nonregular, and unreadable inputs require full execution.
+
+  The affected reports record the verified merge parents and a change class for measurement.
+  Display-package changes still run complete checks.
 
   Linux main pushes remain complete, preserving native diagnostics' upstream lineage.
   Verified feature, pending and stale main sources omit Mac jobs.
@@ -88,9 +93,10 @@ preparation never becomes a consumer requirement.
   source job in CI run 45578818280. Bun uses them to start longer files earlier.
   The source catalog determines which files run.
 
-  Canonical installed smoke checks belong to required candidate profiles,
-  including Jig's three standalone display gates. Local source execution retains
-  those consumers. Source-only Python stages do not build Jig.
+  Required candidate profiles own the canonical FLOW, Jig, and standalone display smoke checks.
+  The protocol stage owns the Reporting package smoke check.
+  Local source execution that freezes archives includes the selected consumers.
+  Source-only Python stages use the Python tooling.
 
   Both portable and protocol stages run `.node.mjs` files under verified Node.
   Actual Node events retain file identities through `source-node-reporter.mjs`.
@@ -146,6 +152,10 @@ preparation never becomes a consumer requirement.
   preserves every attempt's observed conclusions. Job queues combine concurrency
   and runner allocation waits without identifying either cause. Event-head groups provide
   diagnostic workflow envelopes without establishing tested merge identity.
+
+  It compares observed passing full and omitted PR groups.
+  The JSON retains candidate freeze, host setup, and selection step durations.
+  Use the exact source in the affected and aggregate evidence when pairing samples.
 
   PR envelope reporting includes P95, maximum, and 25-minute breaches.
   Preserve failed, cancelled, incomplete and ambiguous groups in the denominator.

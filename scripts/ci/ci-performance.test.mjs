@@ -425,7 +425,7 @@ test('scheduled collection keeps complete newest hours when a paginated hour exc
   await writeFile(
     join(directory, 'gh'),
     String.raw`#!/usr/bin/env node
-const { appendFileSync } = require('node:fs')
+import { appendFileSync } from 'node:fs'
 const fixtures = ${JSON.stringify(fixtures)}
 const raw = process.argv[3]
 if (process.argv[2] !== 'api') throw new Error('Unexpected gh command')
@@ -750,7 +750,10 @@ test('successful retry envelopes retain the original creation time and preceding
   assert.equal(report.envelopes[0].threeWorkflowEnvelopeSeconds, 1860)
   assert.equal(report.envelopes[0].requiredChecks.requiredGateElapsedSeconds, 1860)
   assert.equal(report.prRequiredChecksSummary.successfulWithRetries.medianSeconds, 1860)
-  assert.match(performanceMarkdown(report), /\| Full qualification \| 1 \| 0 \| 0 \| 0 \| 1 \| 1 \|/)
+  assert.match(
+    performanceMarkdown(report),
+    /\| Full qualification \| 1 \| 0 \| 0 \| 0 \| 1 \| 1 \|/,
+  )
   assert.equal(report.latestRuns[2].elapsedSeconds, 60)
   assert.equal(report.attempts[2].conclusion, 'failure')
   assert.equal(report.prEnvelopeSummary.successfulFirstAttempts.count, 0)
@@ -765,10 +768,15 @@ test('successful retry envelopes retain the original creation time and preceding
   assert.ok(
     performanceMarkdown(report).includes('| After reruns | 1 | 31.0 | 31.0 | 31.0 | 31.0 | 1 |'),
   )
-  retried.run.conclusion = retried.attempts[1].conclusion = retried.attempts[1].jobs[0].conclusion =
-    'failure'
+  retried.run.conclusion =
+    retried.attempts[1].conclusion =
+    retried.attempts[1].jobs[0].conclusion =
+      'failure'
   const failedRetry = analyzeCiPerformance(snapshot(runs))
-  assert.match(performanceMarkdown(failedRetry), /\| Full qualification \| 0 \| 1 \| 0 \| 0 \| 1 \| 0 \|/)
+  assert.match(
+    performanceMarkdown(failedRetry),
+    /\| Full qualification \| 0 \| 1 \| 0 \| 0 \| 1 \| 0 \|/,
+  )
 })
 
 test('consolidated host jobs distinguish acquisition from scope-only execution', () => {
@@ -814,7 +822,10 @@ test('PR host plans declare full scope before workers obtain the canonical build
       const [gate, , prepare] = host.attempts[0].jobs
       if (index === 1) prepare.name = 'Prepare Linux inputs'
       prepare.steps = [
-        { name: 'Determine whether complete host qualification is required', conclusion: 'success' },
+        {
+          name: 'Determine whether complete host qualification is required',
+          conclusion: 'success',
+        },
         { name: planName, conclusion: plan },
         { name: 'Acquire the exact canonical CI candidates', conclusion: 'skipped' },
       ]
@@ -865,6 +876,7 @@ test('full qualification timing ends at the required checks and retains nonpassi
   assert.deepEqual(report.envelopes[0].requiredChecks, {
     hostScope: 'full',
     outcome: 'success',
+    observedRunnerSeconds: 3561,
     requiredGateElapsedSeconds: 600,
   })
   const gates = report.prRequiredChecksSummary
@@ -887,6 +899,44 @@ test('full qualification timing ends at the required checks and retains nonpassi
     overBudgetCount: 1,
   })
   assert.match(performanceMarkdown(report), /Required checks on full-qualification PRs/)
+  assert.deepEqual(
+    report.selectionComparison.map(({ hostScope, gateElapsed, observedRunnerTime }) => [
+      hostScope,
+      gateElapsed.count,
+      gateElapsed.medianSeconds,
+      observedRunnerTime.count,
+    ]),
+    [
+      ['full', 2, 1050.5, 2],
+      ['omitted', 1, 600, 1],
+    ],
+  )
+})
+
+test('phase observations require a successful step bounded by the actual job interval', () => {
+  const run = entry()
+  run.attempts[0].jobs[0].steps = [
+    {
+      name: 'Freeze canonical packages before qualification',
+      conclusion: 'success',
+      started_at: stamp(370),
+      completed_at: stamp(450),
+    },
+    {
+      name: 'Plan the complete Linux host qualification',
+      conclusion: 'skipped',
+      started_at: stamp(370),
+      completed_at: stamp(390),
+    },
+    {
+      name: 'Provision and preflight the ephemeral host',
+      conclusion: 'success',
+      started_at: stamp(370),
+      completed_at: stamp(481),
+    },
+  ]
+  const [observed] = analyzeCiPerformance(snapshot([run])).attempts[0].jobs
+  assert.deepEqual(observed.phaseSeconds, { 'Freeze canonical packages before qualification': 80 })
 })
 
 test('a window without PR successes reports empty timing without a fast-success fallback', () => {

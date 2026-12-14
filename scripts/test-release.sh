@@ -155,7 +155,10 @@ source_portable_stage() {
 }
 source_protocol_stage() {
   run_source_stage source-protocol
-  bun scripts/test-flow-dependency.ts
+  # The required FLOW candidate profile owns this same smoke test in CI.
+  if [ -z "${CI_CANDIDATE_BUNDLE:-}" ]; then
+    bun scripts/test-flow-dependency.ts
+  fi
   bun packages/reporting/test/package-smoke.ts
 }
 source_applications_stage() {

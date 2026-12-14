@@ -101,7 +101,7 @@ qualify an installed artifact or a different platform.
 
 - `just jig::test`
 - `just jig::check`
-- Use `scripts/test-release.sh` for packed or cross-protocol changes.
+- Use `just test-source` from the repository root for packed or cross-protocol changes.
 - Trust-boundary changes require the provisioned host-conformance workflow.
 
 Use the selected domain's checks and the current whole-file inventory in

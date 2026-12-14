@@ -9,12 +9,37 @@ import { discoverRepositoryTests } from './ci/suite-inventory.mjs'
 import manifest from './ci/test-suites.json'
 import {
   compilerEnvironment,
+  localTestFiles,
   macosOwnershipSnapshot,
   nativeTestFiles,
   requireMacHost,
   runNativeTests,
   testEnvironment,
 } from './preflight'
+
+test('local source checks select both complete suites by default and only named files on request', () => {
+  const portable = 'packages/jig/test/portable/smoke.test.ts'
+  const protocol = 'packages/reporting/test/smoke.node.mjs'
+  const linux = 'packages/jig/test/linux/host.test.ts'
+  const application = 'examples/contact-import/test/import.test.ts'
+  const tooling = 'scripts/ci/workflow-contracts.test.mjs'
+  const files = [portable, protocol, linux, application, tooling]
+  expect(localTestFiles(files, 'portable-linux', [])).toEqual({
+    bunFiles: [`./${linux}`, `./${portable}`],
+    nodeFiles: [`./${protocol}`],
+  })
+  expect(localTestFiles(files, 'portable', [])).toEqual({
+    bunFiles: [`./${portable}`],
+    nodeFiles: [`./${protocol}`],
+  })
+  expect(() => localTestFiles([portable], 'portable', [])).toThrow('must each contain test files')
+  expect(
+    localTestFiles(files, 'portable-linux', [`./${application}`, tooling, application]),
+  ).toEqual({
+    bunFiles: [`./${application}`],
+    nodeFiles: [`./${tooling}`],
+  })
+})
 
 const host = {
   arch: 'arm64',
@@ -445,7 +470,7 @@ test('qualifier and hosted Mac snapshots detect volumes and trusted helper proce
         encoding: 'utf8',
         timeout: 5000,
         env: {
-          PATH: `${bin}:/usr/bin:/bin`,
+          PATH: `${bin}:${process.env.PATH ?? '/usr/bin:/bin'}`,
           LC_ALL: 'C',
           MOUNT_FIXTURE: input,
           PROCESS_FIXTURE: processes,

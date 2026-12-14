@@ -218,7 +218,7 @@ Owns CI, host-conformance, package publication, and public-site workflows.
   freezing, with separate complete reports for each stage. Bun runs the
   portable and protocol files with four isolated workers on the Ubuntu CI
   runner. A failed stage stops later work. Installed smoke checks use the
-  canonical candidate profiles.
+  canonical candidate profiles. The required FLOW profile owns the installed SDK smoke for those archives.
 - Host workflows always report `affected-linux` and `affected-macos` for PRs. A
   small verified-Git scope check can omit native jobs for independent site,
   non-specification documentation or Python changes. The shared Reporting
@@ -231,6 +231,7 @@ Owns CI, host-conformance, package publication, and public-site workflows.
   An omission records its source and reason and creates no qualification receipt.
   Final gates reconstruct scope and reject any missing, failed or cancelled
   required job.
+  Use the [CI selection measurements](../.agents/coordination/inbox/ci-selection-measurements.md) before proposing a new exclusion.
 
   Keep these checks and `test` in merge policy. There are no test-name selection
   modes, temporary benchmark predicates or
