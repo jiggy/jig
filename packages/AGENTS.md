@@ -52,8 +52,7 @@ semantic display model and renderers, and their qualification inputs.
 
 ## Verification
 
-- Cross-package gate:
-  `FLOW_NODE="$(command -v node)" PYTHON="$(command -v python3)" scripts/test-release.sh`
+- Use [the source stages](../CONTRIBUTING.md#development-tasks) for cross-package and installed archive checks.
 
 ## Child DOX Index
 

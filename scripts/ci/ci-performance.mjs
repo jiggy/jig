@@ -26,6 +26,20 @@ const PR_GATE_JOBS = {
     plan: 'Freeze the complete source-bound useful-shard plan',
   },
 }
+const SELECTION_PHASES = new Set([
+  'Determine whether complete host qualification is required',
+  'Plan the complete Linux host qualification',
+  'Freeze the complete source-bound useful-shard plan',
+  'Freeze canonical packages before qualification',
+  'Provision and preflight the ephemeral host',
+  'Provision the genuine example client and trusted model peer',
+  'Install host-test dependencies',
+  'Record exact host and verify native process prerequisites',
+  'Compile the native launcher and validate SDK descriptor layouts',
+  'Install build dependencies without lifecycle scripts',
+  'Build source-test workspace packages',
+  'Build the source-test workspace packages',
+])
 const MAX_RUNS = 1000
 const MAX_ATTEMPTS = 10
 const MAX_REQUESTS = 200
@@ -187,6 +201,32 @@ function observePrGate(workflow, latestJobs) {
   }
 }
 
+function observedPhaseSeconds(job) {
+  const phases = {}
+  const jobStart = Date.parse(job.started_at)
+  const jobEnd = Date.parse(job.completed_at)
+  for (const step of Array.isArray(job.steps) ? job.steps : []) {
+    if (step.conclusion !== 'success' || !SELECTION_PHASES.has(step.name)) continue
+    const start = Date.parse(step.started_at)
+    const end = Date.parse(step.completed_at)
+    if (jobStart <= start && start <= end && end <= jobEnd) phases[step.name] = (end - start) / 1000
+  }
+  return phases
+}
+
+function observedRunnerSeconds(jobs) {
+  let total = 0
+  for (const job of jobs) {
+    if (
+      ['job-skipped', 'carried-success-check', 'runner-not-assigned'].includes(job.classification)
+    )
+      continue
+    if (job.executionSeconds === null) return null
+    total += job.executionSeconds
+  }
+  return total
+}
+
 function prGateEnvelope(group, { duplicate, complete }) {
   const hosts = group.filter((run) => run.workflow !== PERFORMANCE_WORKFLOWS[0])
   const hostScope =
@@ -214,6 +254,10 @@ function prGateEnvelope(group, { duplicate, complete }) {
   return {
     hostScope,
     outcome,
+    observedRunnerSeconds:
+      successful && group.every((run) => run.observedRunnerSecondsAllAttempts !== null)
+        ? group.reduce((sum, run) => sum + run.observedRunnerSecondsAllAttempts, 0)
+        : null,
     requiredGateElapsedSeconds: successful
       ? seconds(
           group.map((run) => run.createdAt).sort(timeOrder)[0],
@@ -346,6 +390,7 @@ export function analyzeCiPerformance(snapshot) {
           jobQueueSeconds,
           executionSeconds,
           unassignedSeconds,
+          phaseSeconds: executionSeconds === null ? {} : observedPhaseSeconds(job),
           carriedExecution,
           ...(gateJobs.inputs?.includes(job.name)
             ? { hostPreparationScope: combinedPreparationScope(job, gateJobs.plan) }
@@ -409,6 +454,7 @@ export function analyzeCiPerformance(snapshot) {
       ...latest,
       prGate: run.event === 'pull_request' ? observePrGate(run.path, newest) : null,
       createdAt: run.created_at,
+      observedRunnerSecondsAllAttempts: observedRunnerSeconds(allJobs),
       timeToLatestAttemptSeconds: seconds(
         run.created_at,
         latest.startedAt,
@@ -507,6 +553,20 @@ export function analyzeCiPerformance(snapshot) {
   const prGateEnvelopes = envelopes
     .filter((row) => row.requiredChecks)
     .map((row) => ({ event: row.event, hasRetries: row.hasRetries, ...row.requiredChecks }))
+  const selectionComparison = ['full', 'omitted'].map((hostScope) => {
+    const samples = prGateEnvelopes.filter(
+      (row) => row.hostScope === hostScope && row.outcome === 'success',
+    )
+    return {
+      hostScope,
+      gateElapsed: summarize(samples.map((row) => row.requiredGateElapsedSeconds)),
+      observedRunnerTime: summarize(
+        samples.flatMap((row) =>
+          row.observedRunnerSeconds === null ? [] : [row.observedRunnerSeconds],
+        ),
+      ),
+    }
+  })
   return {
     schemaVersion: 1,
     repository,
@@ -515,6 +575,7 @@ export function analyzeCiPerformance(snapshot) {
     workflowSummaries,
     envelopes,
     prEnvelopeSummary: summarizePrEnvelopes(envelopes),
+    selectionComparison,
     prRequiredChecksSummary: {
       omittedHostScope: prGateEnvelopes.filter((row) => row.hostScope === 'omitted').length,
       unverifiedHostScope: prGateEnvelopes.filter((row) => row.hostScope === 'unverified').length,
@@ -698,7 +759,8 @@ export function performanceMarkdown(report) {
   const pr = report.prEnvelopeSummary
   const gates = report.prRequiredChecksSummary
   const retriedFullPrGroups = report.envelopes.filter(
-    (row) => row.event === 'pull_request' && row.requiredChecks?.hostScope === 'full' && row.hasRetries,
+    (row) =>
+      row.event === 'pull_request' && row.requiredChecks?.hostScope === 'full' && row.hasRetries,
   ).length
   return [
     '## CI performance observations',
@@ -760,6 +822,22 @@ export function performanceMarkdown(report) {
     '| ---: | ---: | ---: | ---: |',
     `| ${gates.successful.count} | ${minutes(gates.successful.medianSeconds)} | ${minutes(gates.successful.p90Seconds)} | ${gates.successful.overBudgetCount} |`,
     '',
+    ...(report.selectionComparison
+      ? [
+          '### Observed cost by PR host scope',
+          '',
+          '| Host scope | Passing groups | Median gate minutes | Median observed runner minutes |',
+          '| --- | ---: | ---: | ---: |',
+          ...report.selectionComparison.map(
+            ({ hostScope, gateElapsed, observedRunnerTime }) =>
+              `| ${hostScope} | ${gateElapsed.count} | ${minutes(gateElapsed.medianSeconds)} | ${minutes(observedRunnerTime.medianSeconds)} |`,
+          ),
+          '',
+          'These cohorts use different PRs. Pair exact-source execution evidence before reviewing any new exclusion.',
+          'JSON includes observed step time for candidate freezing, host setup, and scope and plan work.',
+          '',
+        ]
+      : []),
     `Measured ${report.latestRuns.length} runs and ${report.attempts.length} attempts.`,
     'JSON retains individual job queues, release offsets, pre-job delay and execution intervals.',
     'Cancelled jobs with explicitly unassigned runners contribute no runner execution time.',

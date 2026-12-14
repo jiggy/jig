@@ -173,28 +173,29 @@ resources: coordinate tests that inspect shared cgroups or temporary resources.
 ## Development tasks
 
 Repository tasks live in justfiles, not package manifests. Run `just` to list
-them, including package modules. Use Just 1.43.1 or newer outside the Nix shell.
-Install dependencies with `bun i` first; tasks never install their own tools.
+the root and package tasks. Use Just 1.43.1 or newer outside the Nix shell.
+Install dependencies with `bun i` first.
 
 ```sh
-just build                    # Both TypeScript packages
-just jig::build               # Jig only
-just flow::test                # SDK tests
-just jig::test                 # Jig tests
-just jig::check                # Build, package tests, and local native Mac regressions
-just test-tooling              # Shell and recipe wiring
-just preflight                 # Build, tooling, portable tests, and native Mac regressions
-just test-source               # All four CI source stages with resolved local tools
-just test-release              # Full unprivileged gate; needs FLOW_NODE and Python
-just jig::pack --destination /tmp/jig-artifacts
+just biome-check scripts/preflight.ts
+just test scripts/preflight.test.ts scripts/ci/host-scope.test.mjs
+just build
+just preflight
 ```
 
-Each package also has a local justfile: `just build` in `packages/jig`
-builds Jig. Packing is explicit: `just jig::pack` or `just flow::pack`
-builds first and then packs. There is no automatic `prepack` hook.
-The release publisher still consumes already tested archives without rebuilding.
+Pass repository-relative test files to `just test` for focused feedback.
+It accepts local portable, protocol, application, and tooling checks.
+It runs each selected file with Bun or Node and uses the existing workspace build.
+Run `just build` first when a test needs compiled outputs and their inputs have changed.
+Omit the files to run the complete portable and protocol suites.
+Use `just test-tooling` for repository automation and the local application archive check.
+
+Run package tasks through their modules or from their package directories.
+`just jig::pack --destination /tmp/jig-artifacts` builds Jig and packs it.
+See [Releasing](RELEASING.md) for merge and release proof.
 
 Before pushing a review milestone, run `just preflight`.
+It builds the workspace and runs tooling, portable, and protocol checks.
 On a supported Apple Silicon Mac, it also runs every Mac regression file in fresh sequential test
 processes and checks that host ownership residue is unchanged. Native tests
 need ordinary launchd and disk-image access, so an enclosing execution sandbox
@@ -223,12 +224,8 @@ and repository dependencies first. Use a fresh report directory for each run;
 reports remain there after failure. Omit `--targets` to run all four stages.
 
 The default profile follows the local OS (`portable-linux` on Linux and
-`portable` elsewhere). `--profile` selects either explicitly. These checks use
-the source runner's existing stage limits. They do not allocate a native host,
-so they also work on Macs outside the native preflight profiles. Complete Linux
-and Apple Silicon qualifications remain required CI checks.
-Mac releases and nightly diagnostics test complete macOS 15 and macOS 26 inventories.
-Intel execution support is retired. The ordinary `just preflight` retains the local regression pass described above.
+`portable` elsewhere). Use `--profile` to select either profile.
+Source stages use the same runtime limits as CI and work outside the native preflight profiles.
 
 ## Package release changes
 

@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path'
 
 const repository = resolve(import.meta.dir, '..')
 const just = Bun.which('just')
+const bash = process.platform === 'darwin' ? '/bin/bash' : 'bash'
 if (!just) throw new Error('Install Just 1.43.1 or newer to test repository tasks')
 const COMMAND_TIMEOUT_MS = 10_000
 const INVENTORY_TIMEOUT_MS = 30_000
@@ -117,6 +118,27 @@ test('the local source task forwards explicit CI targets from outside the checko
   expect(result.stderr).not.toContain('Native preflight requires')
 })
 
+test('focused local tests refuse unknown and native files before executing any selected file', async () => {
+  for (const file of [
+    '--test-name-pattern',
+    'missing.test.ts',
+    'packages/jig/test/macos/macos-native-backend.test.ts',
+  ]) {
+    const result = await run([
+      '--justfile',
+      join(repository, 'justfile'),
+      'test',
+      'scripts/preflight.test.ts',
+      file,
+    ])
+    expect(result.code).toBe(1)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain(
+      `Select an exact local JavaScript or TypeScript test file. Received "${file}".`,
+    )
+  }
+})
+
 test('root build delegates the complete package graph to Jig exactly once', async () => {
   const root = await run(['--justfile', join(repository, 'justfile'), '--dry-run', 'build'])
   const jig = await run(['--justfile', join(repository, 'justfile'), '--dry-run', 'jig::build'])
@@ -185,7 +207,7 @@ process.exit(process.env.JUST_TEST_FAIL_PHASE === 'policy' ? 23 : 0);
           { mode: 0o755 },
         )
         const result = await run(
-          ['--justfile', join(directory, 'justfile'), '--shell', '/bin/bash', 'test-tooling'],
+          ['--justfile', join(directory, 'justfile'), '--shell', bash, 'test-tooling'],
           {
             ...environment,
             JUST_TEST_FAIL_PHASE: fail,

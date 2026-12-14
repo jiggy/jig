@@ -14,6 +14,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 
+const bash = process.platform === 'darwin' ? '/bin/bash' : 'bash'
+
 function fixture(t, targets = 'source-portable,source-protocol') {
   const root = mkdtempSync(join(tmpdir(), 'jig-source-stages-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
@@ -132,8 +134,8 @@ if(a.includes('--destination')) {
 }
 
 test('source stages run serially after one shared build on both supported shells', (t) => {
-  for (const shell of ['/bin/sh', '/bin/bash']) {
-    const workers = shell === '/bin/bash' ? '4' : ''
+  for (const shell of ['/bin/sh', bash]) {
+    const workers = shell === bash ? '4' : ''
     const f = fixture(t),
       result = f.run(shell, { JIG_CI_SOURCE_BUN_WORKERS: workers })
     assert.equal(result.status, 0, result.stderr)
@@ -170,6 +172,8 @@ test('source stages run serially after one shared build on both supported shells
     }
     for (const name of ['jig', 'display-model', 'display-web', 'display-tui'])
       assert.ok(events.includes(`consumer:packages/${name}/test/package-smoke.ts`))
+    assert.ok(events.includes('consumer:scripts/test-flow-dependency.ts'))
+    assert.ok(events.includes('consumer:packages/reporting/test/package-smoke.ts'))
     assert.deepEqual(readdirSync(f.temp), [])
   }
 })
@@ -198,6 +202,8 @@ test('canonical CI inputs preserve source stages and delegate installed consumer
   assert.ok(!events.includes('pack'))
   for (const name of ['jig', 'display-model', 'display-web', 'display-tui'])
     assert.ok(!events.includes(`consumer:packages/${name}/test/package-smoke.ts`))
+  assert.ok(!events.includes('consumer:scripts/test-flow-dependency.ts'))
+  assert.ok(events.includes('consumer:packages/reporting/test/package-smoke.ts'))
   assert.equal(events.filter((event) => event === 'archive-hash').length, 2)
   assert.deepEqual(readdirSync(f.temp), [])
 })
@@ -251,7 +257,7 @@ test('protocol-only execution builds Jig methods and consumes the external SDK w
   assert.deepEqual(readdirSync(f.temp), [])
 })
 
-for (const shell of ['/bin/sh', '/bin/bash']) {
+for (const shell of ['/bin/sh', bash]) {
   test(`failed Node diagnostics survive without qualification on ${shell}`, (t) => {
     const f = fixture(t),
       result = f.run(shell, { FIXTURE_FAIL: 'portable-node' })
@@ -280,27 +286,3 @@ for (const shell of ['/bin/sh', '/bin/bash']) {
     assert.deepEqual(f.events(), events)
   })
 }
-
-test('the actual root test recipe partitions Node files from both source inventories', (t) => {
-  const f = fixture(t)
-  const justfile = readFileSync(new URL('../../justfile', import.meta.url), 'utf8')
-  const recipe = /^@test \*args:\n((?:[ \t][^\n]*\n|\n)*)/m.exec(justfile)?.[1]
-  assert.ok(recipe, 'Root test recipe must remain available')
-  const script = join(f.root, 'root-test.sh')
-  writeFileSync(
-    script,
-    recipe
-      .split('\n')
-      .map((line) => line.replace(/^ {4}/, ''))
-      .join('\n'),
-  )
-  const result = spawnSync('/bin/bash', [script], {
-    cwd: f.root,
-    env: f.env,
-    encoding: 'utf8',
-    timeout: 10000,
-  })
-  assert.equal(result.status, 0, result.stderr)
-  assert.match(result.stdout, /tests 2/)
-  assert.ok(f.events().includes('portable-node-done'))
-})

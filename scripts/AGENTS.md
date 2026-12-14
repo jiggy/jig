@@ -65,13 +65,15 @@ operational baselines, and public-site assembly.
 - `build-site.sh` includes the fixed evaluator invocation and recipe schema in
   its exact public inventory, alongside the client and evaluator reference
   pages. Site assembly copies canonical bytes. It never regenerates contracts.
-- `preflight.ts` owns local pre-push regression checks. `just preflight` builds
-  Jig and its dependencies. It runs quick tooling and portable source checks. On
-  an unprivileged Apple Silicon Mac with supported behavioral prerequisites with qualified Bun, it then runs every
-  applicable `test/macos/` suite sequentially. It uses the
-  hosted prerequisite order, excludes ambient credentials and live-client
-  opt-ins, checks ownership residue, and stops at the first failure. Other hosts
-  report portable-only coverage.
+- `preflight.ts` owns the local test entrypoints in the
+  [contributor workflow](../CONTRIBUTING.md#development-tasks).
+  `just test` accepts exact, repository-owned test files from the local source and tooling inventories.
+  Bun rejects focused registrations. Node executes Node test files.
+  Without paths, the recipe runs the complete local portable and protocol suites.
+  The pre-push pass uses the same runner after its build and tooling checks.
+
+  On supported Macs, the local native pass uses hosted prerequisite order, checks ownership residue, and stops at the first failure.
+  The local runners resolve real Node compiler paths and exclude ambient credentials and live-client opt-ins.
 
   `just qualify-check` verifies candidate generation, npm preflight assertions,
   and installed launcher contracts in roughly twenty seconds without running
@@ -88,17 +90,12 @@ operational baselines, and public-site assembly.
   Release qualification covers macOS 15 and macOS 26.
   Full native, installed and residue checks must pass before release.
 
-  Verify it. Supply compiler paths even when PATH uses a version-manager shim.
-  Preserve distinct operator compiler overrides and exclude ambient credentials.
   Package-local `jig::check` runs Jig and display-package suites before the same
   native pass.
 
-  `just test-source` uses the same resolved Node and non-credential environment
-  to run `test-release.sh` with explicit source-stage options. Preserve the
-  operator's `PYTHON` selection. This source-only path does not select a native
-  host or run its ownership probes. It preserves the runner's stage limits and
-  nonzero status without adding a shell-only timeout. The ordinary
-  `just preflight` coverage stays unchanged.
+  `just test-source` and `just test-example-source` invoke `test-release.sh` with the same compiler and environment.
+  They preserve the operator's `PYTHON` selection and the stage runner's status.
+  Bash runs from the development toolchain on PATH.
 - `test-release.sh` accepts explicit portable, protocol, applications and Python
   stages in one built workspace. Omitted stages perform no setup or execution.
   Selected reports bind the complete whole-file suite inventory. Its default
@@ -142,10 +139,11 @@ operational baselines, and public-site assembly.
   `AGENT_METHOD_PACKAGE_ARCHIVE`, `AGENT_ACP_PACKAGE_ARCHIVE`,
   `JIG_PACKAGE_ARCHIVE`, `DISPLAY_MODEL_PACKAGE_ARCHIVE`,
   `DISPLAY_WEB_PACKAGE_ARCHIVE` and `DISPLAY_TUI_PACKAGE_ARCHIVE` to the
-  relevant tests, and verifies those bytes afterward. With the canonical CI
-  bundle, installed Jig, display and FLOW smoke checks belong to their required
-  candidate profiles. Source tests still execute their complete selected
-  inventories. Local runs retain all selected consumer checks.
+  relevant tests, and verifies those bytes afterward.
+
+  Required candidate profiles own the canonical Jig, display, and FLOW smoke checks.
+  Source tests execute their complete selected inventories.
+  Local runs that freeze archives execute all selected consumer checks.
 
   Standalone display consumers install ordinary package closures without Jig.
   Installed Jig composition remains a separate gate. Model and browser consumers

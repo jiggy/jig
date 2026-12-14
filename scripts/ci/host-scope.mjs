@@ -18,9 +18,24 @@ export function independentHostInput(path) {
   if (path.startsWith('site/')) return true
   if (/^docs\/(?:flow|jig)\/spec\//.test(path)) return false
   if (path.startsWith('docs/')) return true
-  if (/^packages\/jiggy-(?:flow|reporting)\//.test(path)) return true
+  if (path.startsWith('packages/jiggy-reporting/')) return true
   if (/^\.agents\/(?:doctrine|coordination)\/.+\.md$/.test(path)) return true
   return ['README.md', 'CONTRIBUTING.md', 'AGENTS.md'].includes(path)
+}
+
+function comparisonClass(paths, independent) {
+  const display = /^packages\/display-(?:model|tui|web)\//
+  const changeset = /^\.changeset\/[a-z0-9-]+\.md$/
+  if (
+    paths.some((path) => display.test(path)) &&
+    paths.every((path) => display.test(path) || changeset.test(path))
+  )
+    return 'display-packages'
+  if (!independent) return 'full'
+  if (paths.every((path) => path.startsWith('site/'))) return 'site'
+  if (paths.every((path) => path.startsWith('packages/'))) return 'python'
+  if (paths.every((path) => !/^(?:site|packages)\//.test(path))) return 'documentation'
+  return 'independent-mixed'
 }
 
 export async function hostScope({
@@ -29,9 +44,9 @@ export async function hostScope({
   env = process.env,
   event,
 } = {}) {
-  const git = (args) =>
+  const git = (args, encoding = 'utf8') =>
     execFileSync('git', ['-C', repository, ...args], {
-      encoding: 'utf8',
+      encoding,
       timeout: 10000,
       maxBuffer: 16 * 1024 * 1024,
     })
@@ -76,17 +91,39 @@ export async function hostScope({
     assert.equal(parents[0], base)
     assert.equal(parents[1], head)
     git(['merge-base', '--is-ancestor', base, source])
-    const paths = git(['diff', '--no-ext-diff', '--no-renames', '--name-only', '-z', base, source])
-      .split('\0')
-      .filter(Boolean)
-    if (!paths.length || !paths.every(independentHostInput))
-      return full('Source, shared, mixed or uncertain inputs require full host qualification')
+    const raw = git(
+      ['diff', '--no-ext-diff', '--no-renames', '--raw', '-z', base, source],
+      'buffer',
+    )
+    const entries = new TextDecoder('utf-8', { fatal: true }).decode(raw).split('\0')
+    assert.equal(entries.pop(), '')
+    assert.ok(entries.length && entries.length % 2 === 0)
+    const paths = []
+    for (let index = 0; index < entries.length; index += 2) {
+      assert.match(
+        entries[index],
+        /^:(?:000000|100644|100755) (?:000000|100644|100755) [0-9a-f]+ [0-9a-f]+ [ADM]$/,
+      )
+      assert.ok(entries[index + 1])
+      paths.push(entries[index + 1])
+    }
+    const independent = paths.every(independentHostInput)
+    const comparison = {
+      base,
+      head,
+      changeClass: comparisonClass(paths, independent),
+      changedFiles: paths.length,
+    }
+    if (!independent)
+      return {
+        ...full('Source, shared, mixed or uncertain inputs require full host qualification'),
+        ...comparison,
+      }
     return {
       source,
-      base,
+      ...comparison,
       required: false,
       reason: 'Only independent site, documentation or Python inputs changed',
-      changedFiles: paths.length,
     }
   } catch {
     return full('A complete trusted PR comparison could not be established')
@@ -120,6 +157,7 @@ export function hostScopeSummary(scope, report, reconciled = false) {
   return (
     `## ${scope}: ${title}\n\n` +
     `Source: ${report.source}\n\nReason: ${report.reason}\n\n` +
+    (report.changeClass ? `PR change class: ${report.changeClass}\n\n` : '') +
     (report.required
       ? reconciled
         ? 'All required host jobs passed.\n'

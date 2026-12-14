@@ -3,7 +3,7 @@ import { arch, platform, release } from 'node:os'
 import { isAbsolute, resolve } from 'node:path'
 import { NATIVE_PREREQUISITE_TESTS } from './ci/macos-host-test-shards.mjs'
 import QUALIFIED_BUN from './ci/qualified-bun.json' with { type: 'json' }
-import { discoverRepositoryTests, suiteTestFiles } from './ci/suite-inventory.mjs'
+import { discoverRepositoryTests, filesForTarget, suiteTestFiles } from './ci/suite-inventory.mjs'
 import manifest from './ci/test-suites.json'
 
 const repository = resolve(import.meta.dir, '..')
@@ -213,13 +213,69 @@ function execute(
   return result.status ?? 1
 }
 
+export function localTestFiles(
+  files: string[],
+  profile: 'portable' | 'portable-linux',
+  requested: string[],
+) {
+  const portable = filesForTarget(files, 'source-portable', manifest, profile)
+  const protocol = filesForTarget(files, 'source-protocol', manifest, profile)
+  if (!requested.length && (!portable.length || !protocol.length))
+    throw Error('The local portable and protocol suites must each contain test files.')
+  const defaultFiles = [...portable, ...protocol]
+  const tooling = new Set<string>(filesForTarget(files, 'quick-checks', manifest))
+  const allowed = new Set([
+    ...defaultFiles,
+    ...filesForTarget(files, 'source-applications', manifest, profile),
+    ...tooling,
+  ])
+  const selected = requested.length
+    ? [...new Set(requested.map((file) => file.replace(/^\.\//, '')))]
+    : defaultFiles
+  for (const file of selected) {
+    if (!allowed.has(file) || !/\.[cm]?[jt]sx?$/.test(file) || /[\r\n]/.test(file))
+      throw Error(
+        `Select an exact local JavaScript or TypeScript test file. Received ${JSON.stringify(file)}.`,
+      )
+  }
+  const usesNode = (file: string) =>
+    file.endsWith('.node.mjs') || (tooling.has(file) && file.endsWith('.mjs'))
+  return {
+    nodeFiles: selected.filter(usesNode).map((file) => `./${file}`),
+    bunFiles: selected.filter((file) => !usesNode(file)).map((file) => `./${file}`),
+  }
+}
+
+function runLocalTests(requested: string[], environment: NodeJS.ProcessEnv) {
+  const { nodeFiles, bunFiles } = localTestFiles(
+    discoverRepositoryTests(repository, manifest),
+    platform() === 'linux' ? 'portable-linux' : 'portable',
+    requested,
+  )
+  if (bunFiles.length) {
+    const status = execute(
+      process.execPath,
+      ['--no-env-file', 'test', '--timeout', '420000', ...bunFiles],
+      { ...environment, CI: 'true' },
+    )
+    if (status !== 0) return status
+  }
+  if (nodeFiles.length) {
+    if (!environment.FLOW_NODE) throw Error('Local Node tests require a verified FLOW_NODE.')
+    return execute(environment.FLOW_NODE, ['--test', ...nodeFiles], environment)
+  }
+  return 0
+}
+
 async function main() {
   const mode = process.argv[2] ?? 'all'
+  if (mode === 'tests')
+    return runLocalTests(process.argv.slice(3), compilerEnvironment(process.env))
   if (mode === 'source') {
     // Preserve the source runner's stage limits; a shell-only timeout cannot
     // establish that its active build or test child has stopped.
     const status = execute(
-      '/bin/bash',
+      'bash',
       [resolve(repository, 'scripts/test-release.sh'), ...process.argv.slice(3)],
       compilerEnvironment(process.env),
       0,
@@ -232,7 +288,7 @@ async function main() {
   }
   if (!['all', 'native'].includes(mode) || process.argv.length > 3)
     throw Error(
-      'Usage: just preflight, just test-source [source-stage options], or package-local just check',
+      'Usage: just preflight, just test [files], just test-source [options], or package-local just check',
     )
   const mac = platform() === 'darwin'
   if (mac) {
@@ -257,7 +313,7 @@ async function main() {
   const environment =
     mac || mode === 'all' ? compilerEnvironment(process.env) : testEnvironment(process.env)
   if (mode === 'all') {
-    for (const recipe of ['jig::build', 'test-tooling', 'test']) {
+    for (const recipe of ['jig::build', 'test-tooling']) {
       console.log(`Preflight: ${recipe}`)
       const status = execute(
         'just',
@@ -266,6 +322,9 @@ async function main() {
       )
       if (status !== 0) return status
     }
+    console.log('Preflight: test')
+    const status = runLocalTests([], environment)
+    if (status !== 0) return status
   }
   if (!mac) {
     console.log(
