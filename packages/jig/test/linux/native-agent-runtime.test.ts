@@ -16,6 +16,7 @@ import {
   createPrivateAcpAgentProvider,
   revalidatePrivateAcpAgentProvider,
 } from '../../src/internal/acp-agent-provider.js'
+import { isExpectedAcpRefusal } from '../../src/internal/acp-setup-diagnostics.js'
 import { inspectPrivateNativeAgentRuntime as inspect } from '../../src/internal/native-agent-runtime.js'
 import { nativeElf } from '.././fixtures/native-elf.js'
 
@@ -228,10 +229,21 @@ describe('Linux native Agent runtime metadata', () => {
   }
   test('does not apply a parent RUNPATH to an indirect library', async () => {
     const { root, project, executable } = await fixture()
-    await file(join(root, 'lib', 'first.so'), { needed: ['second-only-in-parent.so'] })
-    await file(join(root, 'lib', 'second-only-in-parent.so'))
-    await file(executable, { needed: ['first.so'], search: join(root, 'lib') })
-    await expect(inspect(executable, project)).rejects.toThrow('shared library is unavailable')
+    const search = join(root, 'lib')
+    const first = join(search, 'first.so')
+    const second = join(search, 'second-only-in-parent.so')
+    await file(first, { needed: ['second-only-in-parent.so'] })
+    await file(second)
+    await file(executable, { needed: ['first.so'], search })
+    const pending = inspect(executable, project)
+    await expect(pending).rejects.toMatchObject({ stage: 'installation' })
+    expect(isExpectedAcpRefusal(await pending.catch((error: unknown) => error))).toBe(true)
+
+    await file(first, { needed: ['second-only-in-parent.so'], search: '$ORIGIN' })
+    expect((await inspect(executable, project)).mounts).toEqual([
+      { source: first, destination: first, role: 'support' },
+      { source: second, destination: second, role: 'support' },
+    ])
   })
   test('reuses a direct shared library for an indirect requirement without another RUNPATH', async () => {
     const { root, project, executable } = await fixture()
