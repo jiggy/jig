@@ -419,6 +419,9 @@ Version metadata is checked before evaluation and reverified before capture comp
   Manifest, lock, patch, membership and preparation support changes require
   a new preparation.
 
+  Collection, verification, and reuse share one authored-file rule.
+  A manifest beneath a selected member stays authored source regardless of its own workspace selection.
+
   Verify the execution image and separate dependency bytes for every reuse.
   Verify current output limits. Equal fresh source digests reuse the execution
   image. Changed source gets a new immutable image.

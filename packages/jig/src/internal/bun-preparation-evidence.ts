@@ -12,7 +12,7 @@ import {
   assertPrivateBunExecutionLayoutFiles,
   type PrivateBunExecutionLayout,
 } from './bun-execution-layout.js'
-import { privateBunNativeInputs } from './bun-native-inputs.js'
+import { privateBunNativeInputs, privateBunRetainsSourceFile } from './bun-native-inputs.js'
 import {
   PRIVATE_BUN_PREPARATION_LIMITS,
   privateBunPreparationLimits,
@@ -41,15 +41,13 @@ export async function privateBunPreparationInputs(input: {
       'PACKAGE_BUN_INPUT_LIMIT',
       'Bun preparation source exceeds its bounded input limits',
     )
-  let paths: ReadonlySet<string>
+  let native: Awaited<ReturnType<typeof privateBunNativeInputs>>
   try {
-    paths = (
-      await privateBunNativeInputs({
-        paths: captured.files.map(({ path }) => path),
-        ...(workspace === undefined ? {} : { members: workspace.members }),
-        read: (path) => captured.read(path, 1024 * 1024),
-      })
-    ).paths
+    native = await privateBunNativeInputs({
+      paths: captured.files.map(({ path }) => path),
+      ...(workspace === undefined ? {} : { members: workspace.members }),
+      read: (path) => captured.read(path, 1024 * 1024),
+    })
   } catch {
     throw failure(
       'PACKAGE_BUN_SOURCE_UNSUPPORTED',
@@ -57,25 +55,17 @@ export async function privateBunPreparationInputs(input: {
     )
   }
   const nativeFiles = []
-  for (const path of [...paths].sort(comparePathBytes)) {
+  for (const path of [...native.paths].sort(comparePathBytes)) {
     const hash = createHash('sha256')
     for await (const bytes of captured.stream(path)) hash.update(bytes)
     nativeFiles.push({ path, digest: `sha256:${hash.digest('hex')}` })
   }
+  const patchPaths = new Set(Object.values(native.patches))
   const sourcePaths = new Set(
     captured.files
-      .filter(
-        ({ path }) =>
-          workspace === undefined ||
-          paths.has(path) ||
-          workspace.selected.some((member) => path.startsWith(`${member}/`)),
-      )
+      .filter(({ path }) => privateBunRetainsSourceFile(path, workspace?.selected, patchPaths))
       .map(({ path }) => path),
   )
-  // Unselected member manifests participate in resolution but are not Run source.
-  if (workspace !== undefined)
-    for (const member of workspace.members)
-      if (!workspace.selected.includes(member)) sourcePaths.delete(`${member}/package.json`)
   return Object.freeze({
     digest: privateDomainDigest('JIG-Bun-Preparation-Inputs/1', {
       supportDigest: input.supportDigest,

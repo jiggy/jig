@@ -1,13 +1,14 @@
 import { describe, expect, test } from 'bun:test'
-import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, open, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { CheckError } from '../../src/diagnostics.js'
 import {
   EMPTY_PRIVATE_BUN_EXECUTION_LAYOUT,
   normalizePrivateBunExecutionArtifact,
   privateBunExecutionArtifact,
 } from '../../src/internal/bun-execution-layout.js'
+import { decodePrivateBunPreparedResult } from '../../src/internal/bun-native-preparation.js'
 import { createPrivateBunPreparationBudget } from '../../src/internal/bun-native-preparation-budget.js'
 import { inspectPrivateBunPreparationInput } from '../../src/internal/bun-package-input.js'
 import {
@@ -15,13 +16,22 @@ import {
   capturePrivateBunDependencies,
   privateBunPreparationInputs,
 } from '../../src/internal/bun-preparation-evidence.js'
+import { capturePrivateBunPreparationOutput } from '../../src/internal/bun-preparation-output.js'
+import {
+  capturePrivateBunPreparedTree,
+  stagePrivateBunPreparedTree,
+} from '../../src/internal/bun-prepared-capture.js'
 import { reviewPrivateBunPreparation } from '../../src/internal/bun-review-preparation.js'
 import { publishCapturedPackage } from '../../src/internal/package-artifact-store.js'
 import {
   projectError,
   scopePrivatePackagePlanningError,
 } from '../../src/internal/project-session-controller.js'
-import { type CapturedPackage, createCapturedPackage } from '../../src/package/capture.js'
+import {
+  type CapturedPackage,
+  capturePackageDirectory,
+  createCapturedPackage,
+} from '../../src/package/capture.js'
 import { packageDigest } from '../../src/package/digest.js'
 import { comparePathBytes } from '../../src/package/paths.js'
 import { DEFAULT_PROJECT_DEPENDENCY_LIMITS } from '../../src/project/limits.js'
@@ -261,6 +271,77 @@ describe('private Bun dependency evidence', () => {
     })
     expect(first.digest).not.toBe(second.digest)
     expect(first.sourcePaths.has('patches/example.patch')).toBeTrue()
+  })
+  test('retains a nested workspace manifest under the selected application across reuse', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'jig-reuse-nested-'))
+    const project = join(root, 'workspace')
+    const application = 'apps/consumer'
+    const nestedManifest = `${application}/flows/caller/package.json`
+    const unrelatedManifest = 'apps/unrelated/package.json'
+    const workspace = {
+      target: application,
+      selected: [application],
+      members: [application, `${application}/flows/caller`, 'apps/unrelated'],
+    }
+    const put = async (path: string, value: string) => {
+      const file = join(project, path)
+      await mkdir(dirname(file), { recursive: true })
+      await writeFile(file, value)
+    }
+    const captures: CapturedPackage[] = []
+    const retain = (value: CapturedPackage) => {
+      captures.push(value)
+      return value
+    }
+    try {
+      await put('package.json', '{"private":true,"workspaces":["apps/*","apps/*/flows/*"]}')
+      await put(`${application}/package.json`, '{"name":"consumer"}')
+      await put(nestedManifest, '{"name":"caller"}')
+      await put(unrelatedManifest, '{"name":"unrelated"}')
+      const source = retain(await capturePackageDirectory(project))
+      const inputs = await privateBunPreparationInputs({
+        captured: source,
+        workspace,
+        supportDigest,
+      })
+      await put('bun.lock', 'generated lock bytes')
+      const tree = await capturePrivateBunPreparedTree(project, workspace)
+      await stagePrivateBunPreparedTree(project, tree)
+      const work = await open(root, 'r')
+      const prepared = retain(
+        await capturePrivateBunPreparationOutput(work, 'production').finally(() => work.close()),
+      )
+      await decodePrivateBunPreparedResult(
+        prepared,
+        {
+          type: 'prepared',
+          layout: tree.layout,
+          bytes: tree.bytes,
+          digest: tree.digest,
+          fileCount: tree.files.length,
+        },
+        { captured: source, workspace },
+      )
+      expect(prepared.files.map(({ path }) => path)).toContain(nestedManifest)
+      expect(inputs.sourcePaths.has(unrelatedManifest)).toBeFalse()
+      const dependencies = retain(await capturePrivateBunDependencies(prepared, inputs.sourcePaths))
+      expect(dependencies.files.map(({ path }) => path)).toEqual(['bun.lock'])
+      const assembled = retain(
+        await assemblePrivateBunExecution({
+          source,
+          sourcePaths: inputs.sourcePaths,
+          dependencies,
+          layout: tree.layout,
+        }),
+      )
+      expect(assembled.digest).toBe(prepared.digest)
+    } finally {
+      try {
+        await Promise.all(captures.map((value) => value.dispose()))
+      } finally {
+        await rm(root, { recursive: true, force: true })
+      }
+    }
   })
   test('reassembly keeps installed bytes but replaces all source, including additions and deletions', async () => {
     const original = await capture({
