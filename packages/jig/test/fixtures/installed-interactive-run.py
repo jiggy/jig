@@ -76,11 +76,17 @@ def enter(value):
     return lambda master, child: os.write(master, value + b"\n")
 
 
-def check(result, code, *expected, absent=(), once=()):
+def check(result, code, *expected, absent=(), once=(), prose=()):
     actual, transcript, stdout = result
     assert (actual != 0 if code is None else actual == code), (actual, transcript, stdout)
     for text in expected:
         assert text in transcript + stdout, (text, transcript, stdout)
+    # Terminal notices wrap at the current column width. Keep prompts and
+    # package progress byte-exact while checking the complete warning text.
+    if prose:
+        words = b" ".join(transcript.split())
+        for text in prose:
+            assert text in words, (text, transcript)
     for text in absent:
         assert text not in transcript + stdout, (text, transcript, stdout)
     for text in once:
@@ -107,10 +113,11 @@ if sys.argv[2:] == ["kitchen"]:
           absent=[PREPARING, APPROVAL], once=[NETWORK, NETWORK_SCOPE])
     assert not Path("jig.lock").exists()
     check(command([(NETWORK, enter(b"y")), (APPROVAL, enter(b"y"))], args),
-          0, b"Saturday breakfast", b"public, private-network, or loopback services",
-          b"before graph validation", b"Requests cannot be undone.",
-          b"Jig may still reject unsupported dependencies.",
-          b"It grants no execution approval or Run network access.",
+          0, b"Saturday breakfast",
+          prose=(b"Bun may contact dependency-selected public, private-network, or loopback "
+                 b"services reachable from the host before graph validation.",
+                 b"Requests cannot be undone. Jig may still reject unsupported dependencies.",
+                 b"It grants no execution approval or Run network access."),
           once=[NETWORK, NETWORK_SCOPE, PREPARING + b'"flows/choose-cook"',
                 PREPARING + b'"flows/plan-roster"'])
     print("Installed kitchen starter resolved two packages with one decision.")
