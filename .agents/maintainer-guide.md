@@ -736,6 +736,10 @@ material product decision. Prefer evidence-backed disagreement and a smaller
 alternative to automatic agreement, and stop polishing a vertical once its
 first-release proof is sufficient.
 
+Assign new implementation and testing work to available lower-cost workers.
+The coordinator retains scope, review, integration, and evidence assessment,
+unless an explicit task instruction assigns those responsibilities differently.
+
 Completing a phase proves its bounded outcome. It does not select the next
 phase. The roadmap in [`coordination/ROADMAP.md`](coordination/ROADMAP.md) gives
 a compact, high-level view of outcome order and the next steps. Keep it small
