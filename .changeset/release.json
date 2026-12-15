@@ -1,47 +1,19 @@
 {
   "schemaVersion": 1,
-  "baseRevision": "c44666449036e4b8f53e3b5a7ab6ad8a0e71ad0f",
-  "sourceDigest": "fb4d25e06d8fa6372fd0bb3f8a837dfec6804f613c55107c02b8e668a14bbbbf",
+  "baseRevision": "037707cdfab55157aac2d2a8f3e20ae793566d53",
+  "sourceDigest": "02082bd748fa2c131bfe87f071b7fe8cb981f5621faf782c8606d274cadcd771",
   "changesets": [
     {
-      "id": "concise-node-application-call",
-      "sha256": "c9c08fcb82e1036987cdd70ea2518620eab790e51285e2f05fa1ce9d3f0eb855"
-    },
-    {
-      "id": "limit-agent-preference-scope",
-      "sha256": "4f35bf078ccf1630df65926eed0043253019347f6d29f3d5b9894bf20f2684f4"
-    },
-    {
-      "id": "preserve-nested-workspace-manifests",
-      "sha256": "fbb298d5fdcc0a16a6ecb4d3f8a661f34d5348159c288afa3268cc681dce3732"
-    },
-    {
-      "id": "refresh-bundled-flow-skill",
-      "sha256": "80ec6569d9ef6bffdb891caf7397f0e64e80b936935723800f67db21aa8db48b"
-    },
-    {
-      "id": "reuse-reviewed-npm-flow-preparations",
-      "sha256": "2661a13b45fdcc3917eeb9e5ebbe438839e5716ec903d6e56ec95d2666780e39"
-    },
-    {
-      "id": "review-and-run-on-terminal",
-      "sha256": "df2aceeadf1e6da8d8d008198ffce4fa33b8227b9af0de34f7fb69ce5b0eccba"
-    },
-    {
-      "id": "scope-native-qualification",
-      "sha256": "cc946f970900f4999abb0bd4f444b5aabca79ec44dc777a66efe1a0138c00b35"
-    },
-    {
-      "id": "validate-child-results-from-call-capture",
-      "sha256": "c5e925327f18f58144e6bede685c9bc329873226d493a1bb46469e801de632a1"
+      "id": "verify-open-codex-login",
+      "sha256": "d36e7ae67c1d7788f13a638bb92f69dde5ff2be4dd2fdcff473d06ef30fbc77e"
     }
   ],
   "releases": [
     {
       "name": "@jigging/jig",
       "type": "patch",
-      "oldVersion": "0.1.0-alpha.59",
-      "newVersion": "0.1.0-alpha.60"
+      "oldVersion": "0.1.0-alpha.60",
+      "newVersion": "0.1.0-alpha.61"
     }
   ]
 }

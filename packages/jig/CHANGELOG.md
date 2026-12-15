@@ -1,5 +1,11 @@
 # @jigging/jig
 
+## 0.1.0-alpha.61
+
+### Patch Changes
+
+- 3573958: Validate and read the same open Codex login file. Reject changed or unsafe files before using subscription credentials.
+
 ## 0.1.0-alpha.60
 
 ### Patch Changes
