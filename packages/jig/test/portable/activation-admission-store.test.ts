@@ -4101,7 +4101,10 @@ describe.serial('direct alpha activation store', () => {
       })
       await writeFile(join(fixture.root, 'invocation-input.json'), '{}')
       expect((await inspectPrivateRunApproval(fixture.root, closeSource))!.current).toBe(true)
-      await writeFile(join(fixture.root, 'jig.ts'), 'export default {} // \x1b[2J\n')
+      await writeFile(
+        join(fixture.root, 'jig.ts'),
+        'export default {} // \x1b[2J\n// second\n\n// hostile \x1b[31m\n',
+      )
       expect((await inspectPrivateRunApproval(fixture.root, closeSource))!.current).toBe(false)
       const proposal = {
         ...candidate,
@@ -4117,6 +4120,10 @@ describe.serial('direct alpha activation store', () => {
       const rendered = await renderPrivateReviewSourceDiff(fixture.store, review, signal)
       expect(rendered.text).toContain('-1 "export default {};\\u000a"')
       expect(rendered.text).toContain('+1 "export default {} // \\u001b[2J\\u000a"')
+      expect(rendered.text).toContain('Additional lines are omitted from this preview.')
+      expect(rendered.text).not.toContain('hostile')
+      expect(rendered.text).not.toContain('\x1b')
+      expect(rendered.details).toContain('+4 "// hostile \\u001b[31m\\u000a"')
       expect(rendered.details).not.toContain('\x1b')
       await writeFile(join(fixture.root, 'jig.ts'), 'export default {};\n')
       await cp(sourcePath, join(fixture.root, 'flows/new'), { recursive: true })

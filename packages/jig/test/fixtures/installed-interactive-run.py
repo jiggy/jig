@@ -12,6 +12,7 @@ import time
 
 CLI = sys.argv[1]
 APPROVAL = b"Approve this exact revision and continue?"
+DETAIL_APPROVAL = APPROVAL + b" [y/N] "
 NETWORK = b"Allow fresh dependency resolution for this review?"
 NETWORK_SCOPE = b"Permission covers all packages in this review."
 PREPARING = b"Preparing dependencies for "
@@ -128,15 +129,16 @@ check(command([(NETWORK, enter(b""))]), 1, b"JIG_RESOLUTION_DECLINED", absent=[A
 assert not Path("jig.lock").exists()
 check(command(
     [(NETWORK, enter(b"y")), (APPROVAL, enter(b"d")),
-     (b"continue? [y/N] ", enter(b"y"))],
+     (DETAIL_APPROVAL, enter(b"y"))],
 ), 0, b"Authored source changes", b"flows/hello/FLOW.ts", b"Hello, Ada!")
 check(command(), 0, b"Hello, Ada!", absent=[APPROVAL, NETWORK, b"Reviewing"])
 approval_lock = Path("jig.lock").read_bytes()
 
 try:
     SOURCE.write_bytes(original.replace(b"Hello,", b"Welcome,") + b"\n// hostile \x1b[2J\n")
-    check(command([(APPROVAL, enter(b""))]), 1, b"JIG_CHANGES_DECLINED",
-          b"Welcome,", b"\\u001b[2J", absent=[b"\x1b[2J", NETWORK, NETWORK_SCOPE, PREPARING])
+    check(command([(APPROVAL, enter(b"d")), (DETAIL_APPROVAL, enter(b""))]),
+          1, b"JIG_CHANGES_DECLINED", b"Welcome,", b"Additional lines are omitted from this preview.",
+          b"\\u001b[2J", absent=[b"\x1b[2J", NETWORK, NETWORK_SCOPE, PREPARING])
     assert Path("jig.lock").read_bytes() == approval_lock
     check(command(redirect=True), 0, b"Hello, Ada!", absent=[APPROVAL, NETWORK, b"Welcome,"])
     check(command([(APPROVAL, lambda master, child: os.killpg(child.pid, signal.SIGINT))]),

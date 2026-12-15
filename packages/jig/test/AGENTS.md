@@ -8,6 +8,8 @@ changes during the prompt, interrupted approval, redirected output, and known
 unavailable targets. The kitchen starter needs one resolution decision for its
 two unlocked packages. Allow terminal wrapping in the notice prose while
 checking the exact prompts and one preparation event per package.
+Check that review details safely escape control characters beyond the preview before declining approval.
+
 Installed provider tests cover the standalone flag,
 manifest progress for dependency selectors, and reuse without fresh preparation.
 Portable store tests exercise retained diff and freshness without claiming native startup.
