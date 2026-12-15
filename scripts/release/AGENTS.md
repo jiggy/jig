@@ -44,7 +44,8 @@ Exercise the same publication path before merging release changes.
   Never load executable tooling from the candidate revision or rebuild during publication.
 - Production fixes the registry to `https://registry.npmjs.org` and always requests provenance.
   Rehearsal accepts only an explicit IPv4 loopback registry and refuses ambient credential variables.
-  Its local authentication uses a disposable registry account with a random test-only password.
+  Use the disposable test directory for npm's home and cache. Authenticate
+  with a disposable registry account and random test-only password.
   The registry permits publication requests up to 64 MiB, including archive encoding overhead. It creates no qualification receipts.
 - Host snapshots contain four workflow runs and five artifacts.
   Test the actual readiness collector output against the shared publisher guard.

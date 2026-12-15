@@ -78,7 +78,7 @@ Explicit manual dispatch on main retains diagnostics for other sources. Omitted 
 
 Apple Silicon release qualification covers complete macOS 15 and macOS 26 host inventories, installed consumers, and cleanup.
 PRs retain the complete inventory across parallel workers selected from macOS 15 and macOS 26.
-Each shard fixes its winner before tests and requires complete native enforcement and cleanup checks.
+Every shard must pass native enforcement and cleanup checks.
 PR coverage does not establish complete independent coverage of both majors and cannot qualify publication.
 Intel execution support is retired. Patch-build observations remain evidence without becoming exact-build admission rules.
 
@@ -130,8 +130,9 @@ This check publishes nothing and does not establish provenance or release readin
 
 The hosted Mac workflow generates a complete shard plan within a bounded capacity setting.
 Whole files run sequentially on isolated Mac workers.
-The PR planner can assign a fourth worker when three workers exceed the planning target.
-Each planned PR shard may queue two candidates.
+PRs request up to five workers, one per planned shard.
+For PRs and main pushes that require Mac qualification, the first macOS 15 worker also tests both installed Python reporting formats.
+Other CI runs keep the standalone macOS Python check.
 Nightly and release qualification run every shard on both majors with three concurrent workers.
 This cap can grow with measured workload and available concurrency. It does not change test membership.
 
@@ -147,7 +148,10 @@ Main and release qualification require a fresh complete workflow rerun.
 
 ## If a release stops
 
-Open [Publish npm prereleases](https://github.com/jiggy/jig/actions/workflows/npm-publish.yml).
+Check [Actions](https://github.com/jiggy/jig/actions) for the generated release revision first.
+A failed prerequisite stops that workflow before it can request publication.
+Linux success starts native qualification for eligible releases.
+Successful CI, hosted Mac and native qualification each trigger [Publish npm prereleases](https://github.com/jiggy/jig/actions/workflows/npm-publish.yml).
 Its readiness summary links the current source and qualification attempts.
 Candidate versions appear after canonical CI validation.
 **Waiting for qualification** means required work is queued, running or missing.
@@ -155,7 +159,6 @@ Candidate versions appear after canonical CI validation.
 Manual reconciliation fails until the exact source is ready.
 
 Version generation can succeed while publication remains blocked.
-Completion events check readiness again when qualification finishes.
 **Ready for publication** permits a publication attempt and does not establish registry success.
 The publication summary reports newly published, byte-verified or superseded versions separately.
 

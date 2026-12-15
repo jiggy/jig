@@ -19,7 +19,13 @@ import {
   verifyArtifactMetadata,
 } from './candidate-transfer.mjs'
 import { macQualificationJobNames, validateMacCoverage } from './macos-qualification.mjs'
-import { pythonInstalledJob, pythonInstalledProfiles } from './python-ci-profiles.mjs'
+import {
+  MAC_PYTHON_MAJOR,
+  MAC_PYTHON_PROFILE,
+  MAC_PYTHON_SHARD,
+  pythonInstalledJob,
+  pythonInstalledProfiles,
+} from './python-ci-profiles.mjs'
 
 const WORKFLOWS = Object.freeze({
   ci: '.github/workflows/ci.yml',
@@ -29,7 +35,9 @@ const WORKFLOWS = Object.freeze({
 })
 
 export const PYTHON_INSTALLED_JOBS = Object.freeze(
-  pythonInstalledProfiles.map(pythonInstalledJob),
+  pythonInstalledProfiles
+    .filter((profile) => profile !== MAC_PYTHON_PROFILE)
+    .map(pythonInstalledJob),
 )
 
 export const CI_QUALIFICATION_JOBS = Object.freeze([
@@ -39,7 +47,7 @@ export const CI_QUALIFICATION_JOBS = Object.freeze([
   'Build Python reporting artifacts',
   'test',
   ...PYTHON_INSTALLED_JOBS,
-  ...['flow', 'agent', 'acp', 'jig'].map((kind) => `Build ${kind} release candidate`),
+  'Qualify npm candidates',
 ])
 export const LINUX_QUALIFICATION_JOBS = Object.freeze([
   'affected-linux',
@@ -88,11 +96,11 @@ export async function requireJobs(client, repository, run, names) {
     .map((job) => ({ jobId: job.id, name: job.name, runId: run.id, runAttempt: run.run_attempt }))
 }
 
-function qualificationSnapshot(repository, group, candidate, runs, artifacts, obligations) {
+function qualificationSnapshot(repository, candidate, runs, artifacts, obligations) {
   return {
     schemaVersion: 1,
     repository,
-    group,
+    group: 'host',
     sourceRevision: candidate.sourceRevision,
     candidate,
     runs: runs.map((run) => ({
@@ -159,11 +167,32 @@ export function verifyQualification(
     !same(receipt.candidate, candidate)
   )
     throw new Error('Qualification candidate or profile mismatch')
-  if (kind === 'macos')
-    validateMacCoverage(receipt.coverage, {
+  if (kind === 'macos') {
+    const coverage = validateMacCoverage(receipt.coverage, {
       source: candidate.sourceRevision,
       attempt: run.run_attempt,
     })
+    const python = coverage.installedPython
+    const worker = coverage.executions.find(
+      ({ major, shard }) => major === MAC_PYTHON_MAJOR && shard === MAC_PYTHON_SHARD,
+    )
+    if (
+      python?.profile !== MAC_PYTHON_PROFILE ||
+      python.jobId !== worker?.jobId ||
+      python.source !== candidate.sourceRevision ||
+      python.producerRunId !== candidate.producerRunId ||
+      !Number.isSafeInteger(python.executedCount) ||
+      python.executedCount <= 0 ||
+      python.skipped !== 0 ||
+      !Array.isArray(python.inputs) ||
+      !same(
+        python.inputs.map((input) => input.kind),
+        ['python', 'python-reporting'],
+      ) ||
+      python.inputs.some((input) => input.producerAttempt !== candidate.producerRunAttempt)
+    )
+      throw new Error('Mac qualification lacks installed Python proof for this candidate')
+  }
   const consumer = validateProducer(receipt.consumer)
   if (
     consumer.runId !== run.id ||
@@ -259,6 +288,7 @@ async function loadCanonical(client, repository, run, source) {
   const release = validateCandidateRelease(receipt.release, source, receipt.packages)
   return {
     release,
+    artifact,
     candidate: {
       sourceRevision: source,
       receiptSha256: receipt.receiptSha256,
@@ -429,9 +459,7 @@ export async function releaseReadiness({
     artifactId: '',
     artifactDigest: '',
     receiptSha256: '',
-    readyFlow: false,
     readyHost: false,
-    flowSnapshot: null,
     hostSnapshot: null,
     reasons: [],
     obligations: [],
@@ -450,6 +478,7 @@ export async function releaseReadiness({
     return result
   }
   let candidate
+  let canonicalArtifact
   result.state = 'blocked'
   try {
     result.obligations.push(
@@ -465,31 +494,12 @@ export async function releaseReadiness({
       return result
     }
     candidate = canonical.candidate
+    canonicalArtifact = canonical.artifact
     result.producerRunId = ci.id
     result.producerRunAttempt = ci.run_attempt
     result.artifactId = candidate.artifactId
     result.artifactDigest = candidate.artifactDigest
     result.receiptSha256 = candidate.receiptSha256
-    const current = await client.api(`repos/${repository}/actions/runs/${ci.id}`)
-    validateWorkflowRun(current, mainExpectation(repository, WORKFLOWS.ci, source))
-    if (current.run_attempt !== ci.run_attempt || !succeeded(current))
-      throw new Error('CI attempt changed during readiness evaluation')
-    result.readyFlow = true
-    result.flowSnapshot = qualificationSnapshot(
-      repository,
-      'flow',
-      candidate,
-      [ci],
-      [
-        {
-          id: candidate.artifactId,
-          name: `candidates-${source}-r${ci.id}-a${ci.run_attempt}`,
-          digest: candidate.artifactDigest,
-          workflow_run: { id: ci.id, head_sha: ci.head_sha },
-        },
-      ],
-      result.obligations,
-    )
   } catch (error) {
     result.reasons.push(error.message)
     return result
@@ -523,15 +533,7 @@ export async function releaseReadiness({
       linux,
       `linux-qualification-${source}-r${linux.id}-a${linux.run_attempt}`,
     )
-    const hostArtifacts = [
-      ...result.flowSnapshot.artifacts.map((artifact) => ({
-        id: artifact.artifactId,
-        name: artifact.name,
-        digest: artifact.digest,
-        workflow_run: { id: artifact.runId, head_sha: artifact.headSha },
-      })),
-      linuxArtifact,
-    ]
+    const hostArtifacts = [canonicalArtifact, linuxArtifact]
     linuxReceipt = await qualificationFromArtifact(client, linuxArtifact)
     verifyQualification(linuxReceipt.receipt, {
       kind: 'linux',
@@ -591,35 +593,23 @@ export async function releaseReadiness({
     }
     // Recheck producer and every retained qualification attempt immediately
     // before granting readiness, closing rerun races during the API snapshot.
-    for (const run of [ci, linux, mac, nativeMatch]) {
+    for (const run of [linux, mac, nativeMatch, ci]) {
       const current = await client.api(`repos/${repository}/actions/runs/${run.id}`)
+      if (run === ci)
+        validateWorkflowRun(current, mainExpectation(repository, WORKFLOWS.ci, source))
       if (current.run_attempt !== run.run_attempt || !succeeded(current))
-        throw new Error('Qualification changed during readiness evaluation')
+        throw new Error('Qualification attempt changed during readiness evaluation')
     }
     result.readyHost = true
     result.state = 'ready'
     result.hostSnapshot = qualificationSnapshot(
       repository,
-      'host',
       candidate,
       [ci, linux, mac, nativeMatch],
       hostArtifacts,
       result.obligations,
     )
   } catch (error) {
-    result.reasons.push(error.message)
-  }
-  const currentCi = await client.api(`repos/${repository}/actions/runs/${ci.id}`)
-  try {
-    validateWorkflowRun(currentCi, mainExpectation(repository, WORKFLOWS.ci, source))
-    if (currentCi.run_attempt !== ci.run_attempt || !succeeded(currentCi))
-      throw new Error('CI changed before readiness completed')
-  } catch (error) {
-    result.state = 'blocked'
-    result.readyFlow = false
-    result.readyHost = false
-    result.flowSnapshot = null
-    result.hostSnapshot = null
     result.reasons.push(error.message)
   }
   return result
@@ -694,7 +684,7 @@ export async function reportReleaseReadiness(result, { repository, output, summa
   if (output)
     await appendFile(
       output,
-      `source_revision=${result.sourceRevision}\nproducer_run_id=${result.producerRunId}\nproducer_run_attempt=${result.producerRunAttempt}\ncandidate_artifact_id=${result.artifactId}\ncandidate_artifact_digest=${result.artifactDigest}\ncandidate_receipt_sha256=${result.receiptSha256}\nready_flow=${result.readyFlow}\nready_host=${result.readyHost}\nflow_snapshot=${result.flowSnapshot ? JSON.stringify(result.flowSnapshot) : ''}\nhost_snapshot=${result.hostSnapshot ? JSON.stringify(result.hostSnapshot) : ''}\n`,
+      `source_revision=${result.sourceRevision}\nproducer_run_id=${result.producerRunId}\nproducer_run_attempt=${result.producerRunAttempt}\ncandidate_artifact_id=${result.artifactId}\ncandidate_receipt_sha256=${result.receiptSha256}\nready_host=${result.readyHost}\nhost_snapshot=${result.hostSnapshot ? JSON.stringify(result.hostSnapshot) : ''}\n`,
     )
   if (summary) await appendFile(summary, releaseSummary(result, repository))
   return result.state === 'blocked' || (eventName === 'workflow_dispatch' && !result.readyHost)

@@ -43,6 +43,10 @@ relevant package registries, and current automation before asserting present
 implementation or release state. Transient task lists and reports belong in
 `.tmp/`.
 
+Sleep for at least 15 minutes after a push, rerun or previous CI status check
+before checking for new remote CI results. Batch status requests and avoid
+continuous polling or watch commands.
+
 If a lower-level proposal or existing contract conflicts with a higher-level
 commitment, do not implement the conflict. Do not silently reinterpret either
 side. Choose a conforming alternative. If none is established, pause the

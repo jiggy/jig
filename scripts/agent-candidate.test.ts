@@ -147,9 +147,13 @@ test('canonical candidates retain independent quick checks and complete source e
   expect(ci.jobs['sites'].needs).toBeUndefined()
   expect(ci.jobs['candidate-build'].needs).toBeUndefined()
   expect(ci.jobs['npm-candidate'].needs).toEqual(['candidate-build'])
-  expect(ci.jobs['npm-candidate'].strategy.matrix).toEqual({
-    package: ['flow', 'agent', 'acp', 'jig'],
-  })
+  const qualification = ci.jobs['npm-candidate']
+  expect(qualification.strategy).toBeUndefined()
+  const uploads = qualification.steps.filter((step: any) =>
+    step.uses?.startsWith('actions/upload-artifact'),
+  )
+  expect(uploads).toHaveLength(1)
+  expect(uploads[0].with.path).toContain('/npm-evidence/*.json')
   expect(
     ci.jobs['quick-checks'].steps.some((step: any) => step.run?.includes('just test-tooling')),
   ).toBeTrue()
@@ -167,6 +171,9 @@ test('canonical candidates retain independent quick checks and complete source e
   const preflight = ci.jobs['npm-candidate'].steps.find((step: any) =>
     step.run?.includes('npm-candidate-preflight.mjs'),
   )
+  expect(preflight.run).toContain('for profile in flow agent acp jig; do')
+  expect(preflight.run).toContain('--qualification "$report"')
+  expect(preflight.run).toContain('/npm-evidence/$profile.json')
   expect(preflight.env.SOURCE_REVISION).toBe('${{ github.sha }}')
   expect(ci.jobs.test.if).toBe('always()')
   expect(new Set(ci.jobs.test.needs)).toEqual(
@@ -248,7 +255,7 @@ test('the actual source evidence program records every stage and refuses unsucce
     const writer = ci.jobs['source-tests'].steps.find(
       (step: any) => step.name === 'Record each completed source stage',
     )
-    const execute = spawnSync('/bin/bash', ['-c', writer.run], {
+    const execute = spawnSync('bash', ['--norc', '-c', writer.run], {
       cwd: root,
       env: { ...process.env, RUNNER_TEMP: directory },
       encoding: 'utf8',
@@ -273,7 +280,7 @@ test('the actual source evidence program records every stage and refuses unsucce
     for (const result of ['success', 'failure', 'cancelled', 'skipped']) {
       await rm(join(directory, 'results.json'), { force: true })
       await rm(join(directory, 'job-results.json'), { force: true })
-      const mapped = spawnSync('/bin/bash', ['-c', program], {
+      const mapped = spawnSync('bash', ['--norc', '-c', program], {
         cwd: root,
         env: {
           ...process.env,
@@ -358,21 +365,15 @@ test('installed npm qualification uses tooling and frozen packages without a sou
       await writeFile(executable, `#!/bin/sh\nprintf '%s\\n' "${name} $*" >> "$SETUP_CALLS"\n`)
       await chmod(executable, 0o755)
     }
-    for (const kind of ['flow', 'agent', 'acp', 'jig']) {
-      const calls = join(directory, `${kind}.txt`)
-      const result = spawnSync(
-        '/bin/bash',
-        ['-eu', '-c', setup.map((step: any) => step.run).join('\n')],
-        {
-          cwd: directory,
-          env: { PATH: `${bin}:/usr/bin:/bin`, SETUP_CALLS: calls },
-          encoding: 'utf8',
-          timeout: 5000,
-        },
-      )
-      expect(result.status, result.stderr).toBe(0)
-      expect(await readFile(calls, 'utf8')).toBe('bun install --ignore-scripts\n')
-    }
+    const calls = join(directory, 'setup.txt')
+    const result = spawnSync('bash', ['--norc', '-eu', '-c', setup.map((step: any) => step.run).join('\n')], {
+      cwd: directory,
+      env: { PATH: `${bin}:${process.env.PATH}`, SETUP_CALLS: calls },
+      encoding: 'utf8',
+      timeout: 5000,
+    })
+    expect(result.status, result.stderr).toBe(0)
+    expect(await readFile(calls, 'utf8')).toBe('bun install --ignore-scripts\n')
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
@@ -385,7 +386,7 @@ test('ordinary Agent publishing uses exact candidates and retains separate autho
   ) as any
   const candidate = ci.jobs['npm-candidate']
   const { publish_host: publish, authorize, tag_host: tag } = workflow.jobs
-  expect(candidate.strategy.matrix).toEqual({ package: ['flow', 'agent', 'acp', 'jig'] })
+  expect(candidate.permissions).toEqual({ contents: 'read', actions: 'read' })
   expect(ci.permissions).toEqual({ contents: 'read' })
   expect(publish.permissions).toEqual({ actions: 'read', contents: 'read', 'id-token': 'write' })
   expect(publish.needs).toContain('authorize')
@@ -695,7 +696,7 @@ for (const scenario of linuxAggregateScenarios) {
       for (const suite of suites.strategy.matrix.suite) {
         const shard = shardDirectory(suite)
         await mkdir(join(shard, 'linux-command-evidence'), { recursive: true })
-        const marker = spawnSync('/bin/bash', ['-c', record], {
+        const marker = spawnSync('bash', ['--norc', '-c', record], {
           env: { ...env, RUNNER_TEMP: shard, SUITE: suite },
           encoding: 'utf8',
         })
@@ -765,7 +766,7 @@ for (const scenario of linuxAggregateScenarios) {
           'different candidate',
         )
       }
-      const result = spawnSync('/bin/bash', ['-c', script], {
+      const result = spawnSync('bash', ['--norc', '-c', script], {
         cwd: directory,
         env,
         encoding: 'utf8',
@@ -918,7 +919,7 @@ test('native acquisition passes exact source and optional upstream run, and pres
     )
     await chmod(join(bin, 'node'), 0o755)
     const run = async (trigger = '', status = '0') => {
-      const child = Bun.spawn(['/bin/bash', '-e', '-c', script], {
+      const child = Bun.spawn(['bash', '--norc', '-e', '-c', script], {
         cwd: root,
         env: {
           ...process.env,

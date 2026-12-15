@@ -21,7 +21,8 @@ export function pythonInstalledJob(profile) {
 
 export async function ciPythonProfiles({ env = process.env, ...context } = {}) {
   const native =
-    env.GITHUB_EVENT_NAME === 'pull_request' &&
+    (env.GITHUB_EVENT_NAME === 'pull_request' ||
+      (env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_REF === 'refs/heads/main')) &&
     (await hostScope({ ...context, env, scope: 'macos' })).required
   return pythonInstalledProfiles.filter((profile) => !native || profile !== MAC_PYTHON_PROFILE)
 }

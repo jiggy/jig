@@ -74,14 +74,14 @@ export const MERGE_JOBS = Object.freeze([
       os: os.startsWith('windows') ? 'Windows' : os.startsWith('macos') ? 'macOS' : 'Linux',
     }
   }),
-  ...['flow', 'agent', 'acp', 'jig'].map((profile) => ({
-    name: 'Build ' + profile + ' release candidate',
-    stem: 'npm-' + profile,
+  {
+    name: 'Qualify npm candidates',
+    stem: 'npm',
     targets: ['npm-candidate'],
+    profiles: ['flow', 'agent', 'acp', 'jig'],
     inputs: ['canonical'],
-    profile,
     os: 'Linux',
-  })),
+  },
 ])
 
 const INPUTS = Object.freeze({
@@ -104,6 +104,18 @@ export function workflowSourceDigest(source, repository = process.cwd()) {
       maxBuffer: 1024 * 1024,
     }),
   )
+}
+
+function matchesTarget(spec, row) {
+  if (!spec.targets.includes(row.id)) return false
+  if (spec.profile) return same(row.profiles, [spec.profile])
+  if (spec.profiles)
+    return (
+      Array.isArray(row.profiles) &&
+      row.profiles.length === 1 &&
+      spec.profiles.includes(row.profiles[0])
+    )
+  return true
 }
 
 export function mergeJobSpec(name) {
@@ -296,12 +308,7 @@ export async function recordMergeEvidence({
       !Array.isArray(report.results)
     )
       throw new Error('Invalid merge execution report')
-    if (
-      report.results.some(
-        (row) =>
-          !spec.targets.includes(row.id) || (spec.profile && !same(row.profiles, [spec.profile])),
-      )
-    )
+    if (report.results.some((row) => !matchesTarget(spec, row)))
       throw new Error('Merge execution target/profile mismatch')
     await writeFile(
       file,
@@ -354,12 +361,7 @@ export function verifyMergeReport(report, { snapshot, spec, job, workflowDigest 
     throw new Error('Merge report used a replaced or different input artifact')
   if (
     !report.results.length ||
-    report.results.some(
-      (row) =>
-        !spec.targets.includes(row.id) ||
-        row.status !== 'success' ||
-        (spec.profile && !same(row.profiles, [spec.profile])),
-    )
+    report.results.some((row) => row.status !== 'success' || !matchesTarget(spec, row))
   )
     throw new Error('Merge report target/profile mismatch')
 }
@@ -400,9 +402,9 @@ export async function acquireMergeEvidence({
     for (const file of await evidenceFiles(target)) {
       const report = await readMetadata(file)
       verifyMergeReport(report, { snapshot, spec, job, workflowDigest })
-      targets.push(...report.results.map((row) => row.id))
+      targets.push(...report.results.map((row) => (spec.profiles ? row.profiles[0] : row.id)))
     }
-    if (!same(targets.sort(), [...spec.targets].sort()))
+    if (!same(targets.sort(), [...(spec.profiles ?? spec.targets)].sort()))
       throw new Error('Incomplete or repeated merge job target inventory')
     return {
       name: spec.name,

@@ -178,7 +178,7 @@ if (process.env.ARCHIVE_MUTATION === 'canonical') appendFileSync(join(process.en
     const run = async (mutation = '') => {
       const scratch = join(scratchRoot, String(attempt++))
       await mkdir(scratch)
-      return spawnSync('/bin/bash', ['-x', '-c', program], {
+      return spawnSync('bash', ['--norc', '-x', '-c', program], {
         cwd: repository,
         encoding: 'utf8',
         timeout: 30_000,

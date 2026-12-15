@@ -143,7 +143,8 @@ async function fixture(t) {
   }
   for (const spec of fullPrJobs) {
     const selected = latestJob(jobs, run, spec.name)
-    const rows = spec.targets.map((id) => {
+    const rows = (spec.profiles ?? spec.targets).map((key) => {
+      const id = spec.profiles ? spec.targets[0] : key
       const target = inventory.targets.find((item) => item.id === id)
       return {
         id,
@@ -153,7 +154,7 @@ async function fixture(t) {
         basis: 'test-cases',
         unexpectedSkips: 0,
         observedSkipped: 0,
-        profiles: spec.profile ? [spec.profile] : target.runtimeProfiles,
+        profiles: spec.profiles ? [key] : spec.profile ? [spec.profile] : target.runtimeProfiles,
         artifactsVerified: true,
         residueVerified: true,
       }
@@ -548,7 +549,7 @@ test('first-attempt summaries identify fresh jobs and unavailable summaries pres
 
 test('merge receipt rejects source, workflow, job, profile, runtime and immutable-input drift', async (t) => {
   const f = await fixture(t)
-  const spec = MERGE_JOBS.find((item) => item.name === 'Build jig release candidate')
+  const spec = MERGE_JOBS.find((item) => item.name === 'Qualify npm candidates')
   const selected = latestJob(f.jobs, run, spec.name)
   const report = f.reports.get(spec.name)[0]
   const verify = (value) =>
@@ -571,7 +572,7 @@ test('merge receipt rejects source, workflow, job, profile, runtime and immutabl
   ])
     assert.throws(() => verify({ ...report, mergeRetry: { ...report.mergeRetry, ...change } }))
   assert.throws(() =>
-    verify({ ...report, results: [{ ...report.results[0], profiles: ['agent'] }] }),
+    verify({ ...report, results: [{ ...report.results[0], profiles: ['unknown'] }] }),
   )
   assert.throws(() => verify({ ...report, results: [] }))
   f.artifacts[0].id = 999
@@ -641,6 +642,26 @@ test('expired, cross-run and modified transport evidence cannot qualify', async 
   }
 })
 
+test('the npm job must provide one complete report per distinct consumer', async (t) => {
+  const f = await fixture(t)
+  const reports = f.reports.get('Qualify npm candidates')
+  assert.deepEqual(
+    reports.map((report) => report.results[0].profiles[0]),
+    ['flow', 'agent', 'acp', 'jig'],
+  )
+  reports[2] = reports[1]
+  await f.pack()
+  await assert.rejects(
+    acquireMergeEvidence({
+      directory: join(f.root, 'duplicate'),
+      output: join(f.root, 'duplicate.json'),
+      env: f.env,
+      client: f.client,
+    }),
+    /Incomplete or repeated/,
+  )
+})
+
 test('missing reports, duplicate targets and run changes fail closed', async (t) => {
   for (const kind of ['missing', 'duplicate', 'race']) {
     const f = await fixture(t),
@@ -708,8 +729,28 @@ test('the selected macOS 15 worker proves both installed tests on the exact CI i
   await writeFile(transcript, 'CI installed Python: Python 3.14.1\n' + summary)
   await assert.rejects(verifyMacPython(options), /both wheel and source distribution/)
   await writeFile(transcript, 'CI installed Python: Python 3.14.1\n' + summary + summary)
-  f.artifacts.find(({ id }) => id === receipt.inputs[1].artifactId).digest = 'sha256:' + 'b'.repeat(64)
+  const reporting = f.artifacts.find(({ id }) => id === receipt.inputs[1].artifactId)
+  reporting.digest = 'sha256:' + 'b'.repeat(64)
   await assert.rejects(verifyMacPython(options), /different immutable inputs/)
+  reporting.digest = receipt.inputs[1].artifactDigest
+
+  Object.assign(f.snapshot.run, {
+    event: 'push',
+    head_sha: source,
+    head_branch: 'main',
+    run_attempt: 1,
+  })
+  for (const job of f.jobs) job.head_sha = source
+  for (const artifact of f.artifacts) artifact.workflow_run.head_sha = source
+  Object.assign(env, {
+    GITHUB_EVENT_NAME: 'push',
+    GITHUB_REF: 'refs/heads/main',
+    GITHUB_WORKFLOW_REF:
+      repository + '/.github/workflows/macos-hosted-candidates.yml@refs/heads/main',
+  })
+  assert.equal((await verifyMacPython(options)).executedCount, 50)
+  f.snapshot.run.run_attempt = 2
+  await assert.rejects(verifyMacPython(options), /current CI attempt/)
 })
 
 test('main/manual publication and unrelated workflow identities cannot enter merge retry collection', async (t) => {
