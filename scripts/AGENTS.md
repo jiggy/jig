@@ -173,8 +173,9 @@ operational baselines, and public-site assembly.
   child allocation and 60-second command bound. Host-side read-only inspection
   binds exactly one fresh memory Run to its canonical durable checkpoints,
   immutable admission and candidate generation, and exact ready target.
-  Check the host mechanism digest, bare project discovery roots, absence of an
-  Agent preference and one source fingerprint for each local Flow.
+
+  Verify the host mechanism digest and the bare project's discovery roots.
+  Require one fingerprint per local Flow and no Agent preference.
   Root invocation identity and admitted activation-request identity retain their
   distinct protocol domains. Intent and plan bind that target's meaning.
 
