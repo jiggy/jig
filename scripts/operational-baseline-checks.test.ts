@@ -257,6 +257,13 @@ function memoryProofFixture(victim: 'descendant' | 'root') {
     activationMeaningDigest: memoryDigest('meaning', {}),
     resolutionInputDigest: memoryDigest('resolution', {}),
     planningObservationDigest: memoryDigest('planning', {}),
+    mechanismDigest: memoryDigest('mechanism', {}),
+    source: {
+      flows: { kind: 'discover', roots: ['flows'] },
+      bindings: { kind: 'discover', roots: ['bindings'] },
+    },
+    flowFingerprints: { 'flows/memory-pressure': memoryDigest('source-fingerprint', {}) },
+    usedAgentPreference: false,
     lockDigest: memoryDigest('lock', {}),
     declarationArtifact: {
       kind: 'author-closure/1',
@@ -1350,6 +1357,30 @@ const memoryActivationTampering: readonly [
     'foreign lock',
     (_candidate, admission) => {
       admission.lockDigest = memoryDigest('foreign-lock', {})
+    },
+  ],
+  [
+    'invalid host mechanism digest',
+    (candidate) => {
+      candidate.mechanismDigest = 'invalid'
+    },
+  ],
+  [
+    'foreign source selection',
+    (candidate) => {
+      memoryRecord(candidate.source).flows = { kind: 'discover', roots: ['other'] }
+    },
+  ],
+  [
+    'missing Flow fingerprint',
+    (candidate) => {
+      candidate.flowFingerprints = {}
+    },
+  ],
+  [
+    'unexpected Agent preference',
+    (candidate) => {
+      candidate.usedAgentPreference = true
     },
   ],
   [

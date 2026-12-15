@@ -6,7 +6,9 @@ The installed CLI lifecycle uses a real terminal and the packed launcher for
 review and Run. Cover default decline, resolution and grant consent, source
 changes during the prompt, interrupted approval, redirected output, and known
 unavailable targets. The kitchen starter needs one resolution decision for its
-two unlocked packages. Installed provider tests cover the standalone flag,
+two unlocked packages. Allow terminal wrapping in the notice prose while
+checking the exact prompts and one preparation event per package.
+Installed provider tests cover the standalone flag,
 manifest progress for dependency selectors, and reuse without fresh preparation.
 Portable store tests exercise retained diff and freshness without claiming native startup.
 

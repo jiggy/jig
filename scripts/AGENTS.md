@@ -172,8 +172,10 @@ operational baselines, and public-site assembly.
   memory probe retains the fixed 256 MiB aggregate ceiling, 320 MiB touched
   child allocation and 60-second command bound. Host-side read-only inspection
   binds exactly one fresh memory Run to its canonical durable checkpoints,
-  immutable admission and candidate generation, and exact ready target. Root
-  invocation identity and admitted activation-request identity retain their
+  immutable admission and candidate generation, and exact ready target.
+  Check the host mechanism digest, bare project discovery roots, absence of an
+  Agent preference and one source fingerprint for each local Flow.
+  Root invocation identity and admitted activation-request identity retain their
   distinct protocol domains. Intent and plan bind that target's meaning.
 
   Five consecutive fresh memory Runs must each pass the complete proof and residue checks.

@@ -623,6 +623,10 @@ function admittedMemoryTarget(
     'activationMeaningDigest',
     'resolutionInputDigest',
     'planningObservationDigest',
+    'mechanismDigest',
+    'source',
+    'flowFingerprints',
+    'usedAgentPreference',
     'lockDigest',
     'declarationArtifact',
     'targets',
@@ -637,9 +641,16 @@ function admittedMemoryTarget(
     'activationMeaningDigest',
     'resolutionInputDigest',
     'planningObservationDigest',
+    'mechanismDigest',
     'lockDigest',
   ])
     digest(candidate[key])
+  // The installed hostile fixture uses a bare project with only local, direct Flows.
+  assert.deepEqual(candidate.source, {
+    flows: { kind: 'discover', roots: ['flows'] },
+    bindings: { kind: 'discover', roots: ['bindings'] },
+  })
+  assert.equal(candidate.usedAgentPreference, false)
   const declaration = record(candidate.declarationArtifact)
   exact(declaration, ['kind', 'closureDigest', 'package'])
   assert.equal(declaration.kind, 'author-closure/1')
@@ -657,6 +668,16 @@ function admittedMemoryTarget(
   })
   const keys = targets.map((entry) => canonical(record(entry.request).target))
   assert.equal(new Set(keys).size, keys.length)
+  const fingerprints = record(candidate.flowFingerprints)
+  const paths = targets.map((entry) => {
+    const request = record(entry.request)
+    const path = request.packagePath
+    assert.ok(typeof path === 'string' && path.startsWith('flows/'))
+    assert.deepEqual(request.target, { kind: 'flow', path })
+    digest(fingerprints[path])
+    return path
+  })
+  exact(fingerprints, paths)
   const selected = targets.filter(
     (entry) => canonical(record(entry.request).target) === canonical(target),
   )
@@ -703,8 +724,9 @@ function admittedMemoryTarget(
   exact(layout, ['flowRoot', 'members', 'aliases'])
   if (Object.hasOwn(execution, 'preparation')) {
     const preparation = record(execution.preparation)
-    exact(preparation, ['inputDigest', 'package'])
+    exact(preparation, ['inputDigest', 'sourceDigest', 'package'])
     digest(preparation.inputDigest)
+    assert.equal(preparation.sourceDigest, record(request.package).digest)
     packageArtifact(preparation.package)
   }
   return entry
