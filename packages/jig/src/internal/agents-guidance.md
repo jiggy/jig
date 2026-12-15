@@ -186,6 +186,8 @@ Readiness records distinguish omitted source clients from explicit pins.
   The private bearer projection retains its exact four-field token schema.
 
   File ownership, permissions, link count, size, bearer expiry and account checks remain required.
+  Open the login once without following a final link or blocking on a pipe.
+  Check and read the same handle within the size bound, then verify the canonical file identity and metadata before projection.
   Unsupported fields produce the closed `login-layout` setup diagnostic without revealing field names or values.
   Credential refusals remain immediate checks, outside retained executable/model readiness evidence.
 

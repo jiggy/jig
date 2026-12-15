@@ -259,7 +259,8 @@ native text. The operator-selected protocol producer does not qualify Codex
 installation, authentication or inference.
 
 `portable/codex-agent-provider.test.ts` checks canonical credential projection with optional native token metadata and unchanged source bytes.
-It retains required-field, unknown-field, file, expiry, account and strict private-projection refusals using synthetic credentials.
+It checks file permissions, size, links, parent aliases and nonblocking pipe refusal.
+Synthetic credentials exercise required fields, unknown fields, expiry, account and strict private projection.
 The Linux provider suite checks that unsupported layouts preserve their closed diagnostic through ordinary resource selection.
 These source checks establish neither real authentication nor native subscription inference.
 

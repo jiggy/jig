@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test'
+import { execFileSync } from 'node:child_process'
 import { chmod, link, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -226,6 +227,8 @@ describe('private native Codex Agent provider', () => {
     'group-readable',
     'world-readable',
     'symbolic-link',
+    'parent-alias',
+    'fifo',
     'hard-link',
     'oversized',
   ] as const) {
@@ -249,6 +252,14 @@ describe('private native Codex Agent provider', () => {
         await symlink(path, selectedPath)
       }
       if (invalid === 'hard-link') await link(path, join(root, 'hardlinked-auth.json'))
+      if (invalid === 'parent-alias') {
+        await symlink(root, join(root, 'alias'))
+        selectedPath = join(root, 'alias/auth.json')
+      }
+      if (invalid === 'fifo') {
+        selectedPath = join(root, 'credential-pipe')
+        execFileSync('mkfifo', [selectedPath])
+      }
       if (invalid === 'oversized') await writeFile(path, sourceText.padEnd(64 * 1024))
 
       const failure = await projectPrivateCodexSubscriptionCredential(selectedPath).then(
