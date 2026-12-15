@@ -1,4 +1,5 @@
-import { lstat, readFile, realpath } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { type FileHandle, lstat, open, readFile, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
@@ -251,33 +252,68 @@ export async function openPrivateCodexAgentProvider(
   return provider
 }
 
+async function readSubscriptionFile(path: string): Promise<string> {
+  const invalid = () => new Error('Codex subscription credential is invalid')
+  let file: FileHandle
+  try {
+    file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException)?.code
+    if (code === 'ENOENT' || code === 'ENOTDIR')
+      throw markExpectedAcpRefusal(new PrivateAcpSetupError('login'))
+    if (code === 'ELOOP') throw invalid()
+    throw error
+  }
+  try {
+    const before = await file.stat({ bigint: true })
+    if (
+      !before.isFile() ||
+      before.uid !== BigInt(process.getuid?.() ?? -1) ||
+      before.nlink !== 1n ||
+      (before.mode & 0o077n) !== 0n ||
+      before.size > BigInt(MAX_CREDENTIAL_BYTES) ||
+      (await realpath(path)) !== path
+    )
+      throw invalid()
+
+    // Bound the read even if the file grows. Never reopen the checked name for data.
+    const bytes = Buffer.alloc(Number(before.size) + 1)
+    try {
+      let used = 0
+      while (used < bytes.length) {
+        const { bytesRead } = await file.read(bytes, used, bytes.length - used, used)
+        if (bytesRead === 0) break
+        used += bytesRead
+      }
+      const current = await lstat(path, { bigint: true })
+      if (
+        used !== Number(before.size) ||
+        current.dev !== before.dev ||
+        current.ino !== before.ino ||
+        current.ctimeNs !== before.ctimeNs ||
+        current.mtimeNs !== before.mtimeNs ||
+        current.size !== before.size ||
+        current.mode !== before.mode ||
+        current.nlink !== before.nlink ||
+        current.uid !== before.uid
+      )
+        throw invalid()
+      return bytes.toString('utf8', 0, used)
+    } finally {
+      bytes.fill(0)
+    }
+  } finally {
+    await file.close()
+  }
+}
+
 /**
  * Read the native client's canonical subscription file in trusted host code
  * and retain only a short-lived, non-refreshable bearer projection for the
  * contained Run. The source file itself is never mounted.
  */
 export async function projectPrivateCodexSubscriptionCredential(path: string): Promise<Uint8Array> {
-  let exact: string
-  try {
-    exact = await realpath(path)
-  } catch (error) {
-    if (['ENOENT', 'ENOTDIR'].includes((error as NodeJS.ErrnoException)?.code ?? ''))
-      throw markExpectedAcpRefusal(new PrivateAcpSetupError('login'))
-    throw error
-  }
-  const information = await lstat(exact)
-  const uid = typeof process.getuid === 'function' ? process.getuid() : -1
-  if (
-    exact !== path ||
-    !information.isFile() ||
-    information.uid !== uid ||
-    information.nlink !== 1 ||
-    (information.mode & 0o077) !== 0 ||
-    information.size > MAX_CREDENTIAL_BYTES
-  ) {
-    throw new Error('Codex subscription credential is invalid')
-  }
-  const sourceBytes = await readFile(exact, 'utf8')
+  const sourceBytes = await readSubscriptionFile(path)
   let parsed: unknown
   try {
     parsed = JSON.parse(sourceBytes)
