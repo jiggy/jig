@@ -1,81 +1,47 @@
 {
   "schemaVersion": 1,
-  "baseRevision": "f4a4e0f9e54a8a8263aa0b310157ef54f7989c50",
-  "sourceDigest": "6882ab68f3a7c387249895bbe74736e48cf7e838f31cc4fdb196a5f23be662c0",
+  "baseRevision": "c44666449036e4b8f53e3b5a7ab6ad8a0e71ad0f",
+  "sourceDigest": "fb4d25e06d8fa6372fd0bb3f8a837dfec6804f613c55107c02b8e668a14bbbbf",
   "changesets": [
     {
-      "id": "acp-reasoning-effort",
-      "sha256": "20d301321e39db2168ca405d6610f7f53b456a03ec9a114f3b8c7b89c0aee533"
+      "id": "concise-node-application-call",
+      "sha256": "c9c08fcb82e1036987cdd70ea2518620eab790e51285e2f05fa1ce9d3f0eb855"
     },
     {
-      "id": "compose-retained-run-packets",
-      "sha256": "43974817af884d72c5a0cddfb92eb098932da003532888865de0554a06dc0468"
+      "id": "limit-agent-preference-scope",
+      "sha256": "4f35bf078ccf1630df65926eed0043253019347f6d29f3d5b9894bf20f2684f4"
     },
     {
-      "id": "count-shared-prepared-captures",
-      "sha256": "cb9c8e0aff9b49c9b3338a28d3cf0c409fdf57a8bbdd1263b1a0dbd7af02a7cb"
+      "id": "preserve-nested-workspace-manifests",
+      "sha256": "fbb298d5fdcc0a16a6ecb4d3f8a661f34d5348159c288afa3268cc681dce3732"
     },
     {
-      "id": "dependency-preparation-proxy",
-      "sha256": "6cc1d3519ec1e57a5eff3a5a8d6431380c23bd5e3bc533120c56c6af02e80402"
+      "id": "refresh-bundled-flow-skill",
+      "sha256": "80ec6569d9ef6bffdb891caf7397f0e64e80b936935723800f67db21aa8db48b"
     },
     {
-      "id": "guided-project-initialization",
-      "sha256": "ee43f8722ace070a8c13406f5ec9b67ae152ef03be86b213103dda0c2efacfc7"
+      "id": "reuse-reviewed-npm-flow-preparations",
+      "sha256": "2661a13b45fdcc3917eeb9e5ebbe438839e5716ec903d6e56ec95d2666780e39"
     },
     {
-      "id": "install-flow-skill-separately",
-      "sha256": "ed3d42e882fe9e5e0a82d6d466db63be6da8b074c0e98a0be21ff55cb2710eaf"
+      "id": "review-and-run-on-terminal",
+      "sha256": "df2aceeadf1e6da8d8d008198ffce4fa33b8227b9af0de34f7fb69ce5b0eccba"
     },
     {
-      "id": "recover-retained-run-packet",
-      "sha256": "2e81dcff8b66b92079f4e8fee8dd3446a7cfb4ac8973d1058fd408a27486eb8d"
+      "id": "scope-native-qualification",
+      "sha256": "cc946f970900f4999abb0bd4f444b5aabca79ec44dc777a66efe1a0138c00b35"
     },
     {
-      "id": "report-confirmed-payload-kill",
-      "sha256": "5b4fb1051c49014df172b8583e3762a69f6029a200cbaca9d9efab7dab297234"
-    },
-    {
-      "id": "report-unresolved-run-cleanup",
-      "sha256": "c583e4a5ae2fe6ff8e7e792dcc20a7421421a488ab9bce4529664cb50022ae95"
-    },
-    {
-      "id": "review-acp-projection-conflicts",
-      "sha256": "886fefba6fb5c38a6ca7497551df67e194c046f05ede03f23c24ba34f0854c1a"
-    },
-    {
-      "id": "reviewed-http-proxy",
-      "sha256": "401bc1106866c5103157f22a1940936a59a180de3d2bdc1d8fda49cd61399e87"
-    },
-    {
-      "id": "reviewed-offline-tools",
-      "sha256": "d5697f3869229a850e89be9c96f34ce7aa5242473db462387960a493eb772cb1"
+      "id": "validate-child-results-from-call-capture",
+      "sha256": "c5e925327f18f58144e6bede685c9bc329873226d493a1bb46469e801de632a1"
     }
   ],
   "releases": [
     {
-      "name": "@jigging/display-model",
-      "type": "minor",
-      "oldVersion": "0.1.0-alpha.11",
-      "newVersion": "0.1.0-alpha.12"
-    },
-    {
-      "name": "@jigging/display-tui",
-      "type": "patch",
-      "oldVersion": "0.1.0-alpha.11",
-      "newVersion": "0.1.0-alpha.12"
-    },
-    {
-      "name": "@jigging/display-web",
-      "type": "patch",
-      "oldVersion": "0.1.0-alpha.12",
-      "newVersion": "0.1.0-alpha.13"
-    },
-    {
       "name": "@jigging/jig",
-      "type": "minor",
-      "oldVersion": "0.1.0-alpha.58",
-      "newVersion": "0.1.0-alpha.59"
+      "type": "patch",
+      "oldVersion": "0.1.0-alpha.59",
+      "newVersion": "0.1.0-alpha.60"
     }
   ]
 }

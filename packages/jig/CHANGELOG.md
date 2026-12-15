@@ -1,5 +1,21 @@
 # @jigging/jig
 
+## 0.1.0-alpha.60
+
+### Patch Changes
+
+- 6e2d514: Call an approved Flow from Node with `new Jig().run(target, { input })`. Read the retained JSON and execution observation from one call, with explicit recovery identity and optional pre-submit persistence.
+- 39f32e1: Validate `JIG_AGENT_PREFERENCE` only when review needs a client for an unpinned slot. Show the preference when review uses it, and explain how to correct an invalid value. Generated Agent projects explain how to switch a pinned client.
+- f0f6d99: Fix review of npm Flow dependencies in nested workspaces. Retain manifests under the selected application as authored source when preparing and reusing dependencies.
+- d7d0864: Refresh the bundled FLOW authoring skill and its source provenance to the current canonical upstream snapshot, retaining direct skill installation and local reference generation.
+- 56bd194: Reuse verified npm Flow preparations from the current project's approval. Keep the approved dependencies across source edits and verify the full candidate with current routes and limits.
+- 68ed51b: Review captured source changes and approve the exact revision in one interactive `jig run`.
+  Ask separately before fresh dependency resolution and new or changed resource grants.
+  Reuse approval without prompting when reviewed inputs match.
+  Keep redirected and machine invocations on explicit retained approval.
+- 9b8889d: Show Agent setup issues and workflow availability together before review approval. Keep independent workflows ready in the complete approved revision. Set `JIG_AGENT_PREFERENCE` to remember the client for unpinned slots across reviews.
+- 59258ed: Validate each child Flow result using the package Jig already verified for that call. This saves one package read and schema compilation per child protocol success.
+
 ## 0.1.0-alpha.59
 
 ### Minor Changes
