@@ -1,9 +1,9 @@
 // A genuine disposable npm registry. The proxy changes transport outcomes only.
 import assert from 'node:assert/strict'
-import { randomBytes } from 'node:crypto'
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
+import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { createServer, request as httpRequest } from 'node:http'
 import { join, resolve } from 'node:path'
@@ -25,7 +25,9 @@ function resolveVerdaccioBinary() {
     })
     if (existsSync(isolatedBin)) return isolatedBin
   }
-  throw new Error('Verdaccio binary not found; run bun install --cwd scripts/release/registry-server')
+  throw new Error(
+    'Verdaccio binary not found; run bun install --cwd scripts/release/registry-server',
+  )
 }
 
 export async function startRegistry(root, { externalDependencies = false } = {}) {
@@ -71,13 +73,7 @@ export async function startRegistry(root, { externalDependencies = false } = {})
   const upstream = `http://127.0.0.1:${port}`
   const child = spawn(
     process.execPath,
-    [
-      resolveVerdaccioBinary(),
-      '--config',
-      configuration,
-      '--listen',
-      upstream,
-    ],
+    [resolveVerdaccioBinary(), '--config', configuration, '--listen', upstream],
     {
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
@@ -246,11 +242,17 @@ export async function command(command, args, options = {}) {
     }
   }
   const timer = setTimeout(terminate, 120_000)
+  // The process can exit before Node has read the publisher's final diagnostic.
+  // Stop any remaining descendants before waiting for both pipes to close.
+  const closed = new Promise((resolve) => child.once('close', resolve))
+  let outcome
   try {
-    const [status, signal] = await once(child, 'exit')
-    return { status, signal, stdout, stderr }
+    outcome = await once(child, 'exit')
   } finally {
     clearTimeout(timer)
     terminate()
   }
+  await closed
+  const [status, signal] = outcome
+  return { status, signal, stdout, stderr }
 }
