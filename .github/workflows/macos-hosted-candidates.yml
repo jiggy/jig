@@ -117,9 +117,7 @@ jobs:
         with:
           bun-version: 1.4.4
       - name: Install Just
-        uses: extractions/setup-just@f8a3cce218d9f83db3a2ecd90e41ac3de6cdfd9b
-        with:
-          just-version: 1.43.1
+        run: sh scripts/ci/install-just.sh
       - name: Record exact host and verify native process prerequisites
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
@@ -220,12 +218,12 @@ jobs:
           set -o pipefail
           node scripts/ci/mac-command-budget.mjs run scripts/ci/qualify-macos-host.sh --shard "$MAC_HOST_ROLE" 2>&1 | tee "$RUNNER_TEMP/mac-evidence/host-conformance.txt"
       - name: Set up Python 3.14 on the selected macOS 15 worker
-        if: github.event_name == 'pull_request' && matrix.pythonInstalled
+        if: matrix.pythonInstalled
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: "3.14"
       - name: Acquire the exact CI Python inputs
-        if: github.event_name == 'pull_request' && matrix.pythonInstalled
+        if: matrix.pythonInstalled
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -233,7 +231,7 @@ jobs:
             "$RUNNER_TEMP/macos-python" "$RUNNER_TEMP/macos-host-artifacts" \
             "$RUNNER_TEMP/mac-evidence/PYTHON-INPUTS.json"
       - name: Test installed Python reporting on macOS 15
-        if: github.event_name == 'pull_request' && matrix.pythonInstalled
+        if: matrix.pythonInstalled
         shell: bash
         run: |
           set -o pipefail

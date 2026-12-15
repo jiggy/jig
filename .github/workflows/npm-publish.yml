@@ -5,7 +5,6 @@ on:
     branches: [main]
     workflows:
       - CI
-      - Linux host conformance
       - macOS hosted candidates
       - Native Agent API qualification
     types:
@@ -47,11 +46,11 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode != 'authentication') ||
       (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.head_branch == 'main' &&
        github.event.workflow_run.head_repository.full_name == github.repository &&
        (github.event.workflow_run.event == 'push' ||
         (github.event.workflow_run.path == '.github/workflows/native-agent-api-qualification.yml' &&
-         github.event.workflow_run.conclusion != 'skipped' &&
          (github.event.workflow_run.event == 'workflow_run' || github.event.workflow_run.event == 'workflow_dispatch'))))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -64,7 +63,6 @@ jobs:
       producer_run_attempt: ${{ steps.ready.outputs.producer_run_attempt }}
       ready_host: ${{ steps.ready.outputs.ready_host }}
       candidate_artifact_id: ${{ steps.ready.outputs.candidate_artifact_id }}
-      candidate_artifact_digest: ${{ steps.ready.outputs.candidate_artifact_digest }}
       candidate_receipt_sha256: ${{ steps.ready.outputs.candidate_receipt_sha256 }}
       host_snapshot: ${{ steps.ready.outputs.host_snapshot }}
     steps:

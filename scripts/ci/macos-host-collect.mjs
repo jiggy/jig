@@ -23,7 +23,7 @@ import {
 } from './macos-qualification.mjs'
 import { verifyMacPython } from './macos-python-evidence.mjs'
 import { allRunJobs, latestJob } from './merge-attempts.mjs'
-import { MAC_PYTHON_SHARD } from './python-ci-profiles.mjs'
+import { MAC_PYTHON_MAJOR, MAC_PYTHON_SHARD } from './python-ci-profiles.mjs'
 import { readMacReports } from './test-reports.mjs'
 
 export { MACOS_COMPATIBILITY_MAJORS, macJobName } from './macos-qualification.mjs'
@@ -62,7 +62,8 @@ export function macExecutionTiming(job, major) {
 }
 
 // Reconstruct membership through the planner rather than trusting supplied rows.
-export function macMatrix(planFile, { pullRequest = false } = {}) {
+export function macMatrix(planFile, event) {
+  const pullRequest = event === 'pull_request'
   const planned = JSON.parse(
     execFileSync(
       process.execPath,
@@ -85,7 +86,10 @@ export function macMatrix(planFile, { pullRequest = false } = {}) {
     ...shard,
     major,
     runner: `macos-${major}`,
-    pythonInstalled: pullRequest && shard.shard === MAC_PYTHON_SHARD,
+    pythonInstalled:
+      (pullRequest || event === 'push') &&
+      major === MAC_PYTHON_MAJOR &&
+      shard.shard === MAC_PYTHON_SHARD,
   })
   const majors = MACOS_COMPATIBILITY_MAJORS
   return {
@@ -304,7 +308,7 @@ export async function collectMacHost({
   }
   const candidate = await verifyCandidateBundle(bundle, { sourceRevision: source })
   const planBytes = await readFile(planFile)
-  const matrix = macMatrix(planFile, { pullRequest: pr })
+  const matrix = macMatrix(planFile, run.event)
   const minimumAttempt = pr ? preparation.run_attempt : run.run_attempt
   const observe = async () => {
     const current = await snapshot(env, client)
@@ -383,7 +387,7 @@ export async function collectMacHost({
     for (const name of ['CANDIDATE.json', 'ARTIFACT.json'])
       if (!(await readFile(join(directory, name))).equals(await readFile(join(bundle, name))))
         throw new Error('Mac shard candidate provenance changed')
-    if (pr && row.shard === MAC_PYTHON_SHARD)
+    if (matrix.include[index].pythonInstalled)
       installedPython = await verifyMacPython({
         row,
         directory,
@@ -393,7 +397,8 @@ export async function collectMacHost({
         client,
       })
   }
-  if (pr && !installedPython) throw new Error('The required macOS installed Python proof is missing')
+  if ((pr || run.event === 'push') && !installedPython)
+    throw new Error('The required macOS installed Python proof is missing')
   for (const major of pr ? [null] : majors) {
     const report = readMacReports({
       repository: process.cwd(),
@@ -435,7 +440,6 @@ export async function collectMacHost({
     hostProfiles: reports.flatMap((report) => report.hostProfiles),
     majors,
     reports,
-    ...(installedPython ? { installedPython } : {}),
     planSha256: digest(planBytes),
     executions: selected.map(({ major, shard, job, artifact }) => ({
       major,
@@ -454,6 +458,7 @@ export async function collectMacHost({
       plan: JSON.parse(planBytes),
       majors,
       executions: summary.executions,
+      ...(installedPython ? { installedPython } : {}),
     },
     { source, ...(pr ? { scope: 'pull_request' } : {}) },
   )
@@ -484,8 +489,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const [mode, file] = process.argv.slice(2)
     if (mode === 'matrix' && file) {
-      const pullRequest = process.env.GITHUB_EVENT_NAME === 'pull_request'
-      const matrix = macMatrix(file, { pullRequest })
+      const matrix = macMatrix(file, process.env.GITHUB_EVENT_NAME)
       const shardCount = new Set(matrix.include.map(({ shard }) => shard)).size
       await appendFile(
         process.env.GITHUB_OUTPUT,

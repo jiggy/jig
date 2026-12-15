@@ -39,8 +39,9 @@ Owns CI, host-conformance, package publication, and public-site workflows.
 ## Local Contracts
 
 - Pin third-party actions by full commit.
-- Install Just 1.43.1 in jobs that build packages or sites. The protected npm
-  publisher consumes existing archives and requires neither Just nor candidate source.
+- Run `sh scripts/ci/install-just.sh` after Node setup for jobs that use Just.
+  Protected jobs must use the trusted checkout. Version generation invokes the
+  release CLI directly. The protected publisher consumes existing archives.
 - Install CI's pinned npm in a fresh runner-temporary prefix and add its binaries
   to `GITHUB_PATH`. Verify the version before exposing that path.
   Do not replace the npm installation performing the install.
@@ -118,9 +119,9 @@ Owns CI, host-conformance, package publication, and public-site workflows.
   can overlap canonical npm production. A bounded step verifies the original
   candidate before running any source and package gates.
 - Installed Python consumer checks use explicit GitHub runner labels from the
-  source catalog. Full PRs run the macOS 15 Python 3.14 profile on a selected
-  native worker. CI runs the standalone profile when a PR omits native
-  qualification and for every strict run.
+  source catalog. PRs and main pushes that require Mac qualification run
+  Python 3.14 on the first macOS 15 worker. CI runs the standalone profile on
+  other sources, including scheduled and manual runs.
 - CI reports quick development/release checks and site builds independently of
   the longer source suite. Quick checks validate release coverage against the
   tested PR merge's verified first parent, previous main revision, or manual
@@ -133,11 +134,12 @@ Owns CI, host-conformance, package publication, and public-site workflows.
   Scheduled checks replay eligible versioned snapshots from the base recorded
   in their release plan. A branch name or bot identity grants no exemption.
 
-  Candidate jobs retain their archives, then perform read-only registry checks.
-  Pending changesets distinguish development bytes from versioned release
-  candidates. Only validated release state can authorize publication.
-  Versioned candidates retain exact registry byte checks. This does not replace
-  publication's complete group preflight and rechecks.
+  One npm job downloads the canonical bundle once and qualifies FLOW, HTTP
+  Agent, ACP and Jig in separate consumers. Keep one report per profile in a
+  single evidence artifact. The canonical build retains the archives.
+  Pending changesets distinguish development bytes from versioned candidates.
+  Check immutable registry bytes for each versioned candidate and repeat the
+  full group preflight at publication.
 
   Preserve `test` as a fail-closed aggregate of every CI job and its observed
   full inventory. Each job must finish successfully with nonempty proof and
@@ -323,7 +325,7 @@ Owns CI, host-conformance, package publication, and public-site workflows.
 ## Work Guidance
 
 - Put substantial shell or TypeScript logic in `scripts/` and call it here.
-- Wait at least five minutes before rechecking remote CI status. Repository CI suites are extensive and take time to finish.
+- Follow the [repository CI waiting rule](../AGENTS.md) when checking remote results.
 - Preserve zero-residue checks around provisioned Jig host tests. Mac snapshots
   retain explicit lowercase `jig-` paths and automatic `/Volumes/Jig-` volume
   names, plus native helpers including the trusted Codex preference observer.
@@ -484,17 +486,16 @@ Owns CI, host-conformance, package publication, and public-site workflows.
   CI creates fresh scheduled canonical inputs nightly. Scheduled Mac diagnostics select those exact-source scheduled inputs.
   Scheduled receipts cannot replace main-push release evidence. Manual startup profiling remains optional and non-gating.
 
-- Release completion events from CI, Linux, hosted Mac and native Agent
-  workflows each run a short read-only readiness check. Duplicate and
-  out-of-order events converge. Ignore PR completions, foreign repositories,
-  non-main branches and wholly skipped native descendants before runner allocation.
+- Successful main CI, hosted Mac and native Agent completions trigger a
+  read-only readiness check. Linux already triggers native qualification.
+  Ignore failed or skipped completions, PRs and foreign repositories before
+  allocating a publisher runner. Duplicate and out-of-order events converge.
 
-  Manual reconciliation accepts a full main-push
-  source revision. FLOW uses complete CI evidence independently of host
-  readiness. Agent/Jig also require all current-attempt Linux shards, Apple Silicon
-  and both native clients against the same canonical
-  candidate and verified Linux lineage. Native descendant workflow SHA is
-  metadata, not the tested source revision.
+  Manual reconciliation accepts a full main-push source revision. Require
+  current-attempt CI, all Linux shards, both Apple Silicon majors, macOS Python
+  and both native clients. Verify the same canonical candidate throughout.
+  Verify native lineage through the Linux receipt. The native workflow SHA
+  identifies the workflow code and can differ from the tested revision.
 
   Readiness summaries show the source, verified candidate versions and links to
   current qualification attempts. Failed qualification or invalid evidence fails
@@ -514,7 +515,7 @@ Owns CI, host-conformance, package publication, and public-site workflows.
   retry receipt does not alter these host/publication rules.
 
   Publication revalidates readiness after approvals and queueing and before registry
-  mutations. FLOW and host mutation queues are independent. Waiting for host
+  mutations. Waiting for host
   qualification holds no runner or registry mutation lock.
 
   Host snapshots contain five artifacts.

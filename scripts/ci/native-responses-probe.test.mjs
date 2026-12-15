@@ -168,8 +168,8 @@ test('the actual failure hook probes Codex once and preserves native and transcr
       const destination = scenario.teeFails ? temporary : join(temporary, 'transcript')
       const script = `set -euo pipefail\nset +e\n"$1" -e 'process.exit(${scenario.native})' | tee "$2"\n${hook}`
       const child = spawnSync(
-        '/bin/bash',
-        ['-c', script, 'probe-hook', process.execPath, destination],
+        'bash',
+        ['--noprofile', '--norc', '-c', script, 'probe-hook', process.execPath, destination],
         { cwd: root, env, encoding: 'utf8', timeout: 3_000 },
       )
       assert.ifError(child.error)

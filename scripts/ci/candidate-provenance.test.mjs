@@ -590,6 +590,15 @@ function readinessFixture() {
   const macCoverage = {
     scope: 'release',
     plan: macPlan,
+    installedPython: {
+      profile: 'macos-15/python-3.14',
+      source,
+      jobId: 3001,
+      producerRunId: candidate.producerRunId,
+      inputs: ['python', 'python-reporting'].map((kind) => ({ kind, producerAttempt: 1 })),
+      executedCount: 50,
+      skipped: 0,
+    },
     majors: [15, 26],
     executions: [15, 26]
       .flatMap((major) =>
@@ -712,6 +721,29 @@ function readinessFixture() {
   }
 }
 
+test('release requires installed Python proof on the selected Mac worker and CI attempt', async () => {
+  for (const change of [
+    (coverage) => {
+      delete coverage.installedPython
+    },
+    (coverage) => {
+      coverage.installedPython.jobId++
+    },
+    (coverage) => {
+      coverage.installedPython.inputs[0].producerAttempt++
+    },
+    (coverage) => {
+      coverage.installedPython.skipped++
+    },
+  ]) {
+    const fixture = readinessFixture()
+    change(fixture.receipts.get(3001).coverage)
+    const result = await fixture.check()
+    assert.equal(result.readyHost, false)
+    assert.match(result.reasons.join(' '), /installed Python proof/)
+  }
+})
+
 test('the actual readiness snapshot satisfies the shared publisher guard', async () => {
   const { hostSnapshot } = await readinessFixture().check()
   const context = {
@@ -738,7 +770,6 @@ test('the actual readiness snapshot satisfies the shared publisher guard', async
 test('readiness accepts complete canonical qualification even when native descendant SHA has advanced', async () => {
   const fixture = readinessFixture()
   const result = await fixture.check()
-  assert.equal(result.readyFlow, true)
   assert.equal(result.readyHost, true)
   assert.deepEqual(result.reasons, [])
   assert.equal(result.producerRunId, 100)
@@ -752,14 +783,9 @@ test('readiness accepts complete canonical qualification even when native descen
       2,
   )
   assert.deepEqual(
-    result.flowSnapshot.runs.map((entry) => entry.runId),
-    [100],
-  )
-  assert.deepEqual(
     result.hostSnapshot.runs.map((entry) => entry.runId),
     [100, 200, 300, 400],
   )
-  assert.equal(result.flowSnapshot.artifacts.length, 1)
   assert.equal(result.hostSnapshot.artifacts.length, 5)
   for (const retained of result.hostSnapshot.runs)
     assert.ok(
@@ -828,9 +854,7 @@ test('complete qualification cannot publish feature, pending or stale versioned 
       pendingPackages: reason === 'pending-changesets' ? ['@jigging/jig'] : [],
     }
     const result = await fixture.check()
-    assert.equal(result.readyFlow, false)
     assert.equal(result.readyHost, false)
-    assert.equal(result.flowSnapshot, null)
     assert.equal(result.hostSnapshot, null)
     assert.ok(
       result.reasons.some((message) => message.includes(`not a versioned release: ${reason}`)),
@@ -865,7 +889,7 @@ test('Mac release receipts require both complete major lanes and exact executed 
     const fixture = readinessFixture()
     mutate(fixture.receipts.get(3001))
     const result = await fixture.check()
-    assert.equal(result.readyFlow, true)
+    assert.equal(result.producerRunId, 100)
     assert.equal(result.readyHost, false)
   }
 })
@@ -874,7 +898,7 @@ test('unrelated workflow evidence cannot replace required ARM compatibility qual
   const fixture = readinessFixture()
   fixture.receipts.get(3001).consumer.workflowPath = '.github/workflows/ci.yml'
   const changed = await fixture.check()
-  assert.equal(changed.readyFlow, true)
+  assert.equal(changed.producerRunId, 100)
   assert.equal(changed.readyHost, false)
   assert.ok(changed.reasons.some((message) => /consumer run or attempt mismatch/.test(message)))
 })
@@ -883,7 +907,7 @@ test('duplicate and out-of-order completion events re-evaluate the same full pre
   const fixture = readinessFixture()
   for (const triggerRunId of [300, 100, 200, 400, 100]) {
     const result = await fixture.check({ sourceRevision: undefined, triggerRunId })
-    assert.equal(result.readyFlow, true)
+    assert.equal(result.producerRunId, 100)
     assert.equal(result.readyHost, true)
   }
 })
@@ -901,7 +925,7 @@ test('native discovery excludes more than a thousand historical runs before its 
   // The inclusive lower boundary must retain a run in the producer's same second.
   fixture.runs.get(400).created_at = fixture.runs.get(100).created_at
   const result = await fixture.check()
-  assert.equal(result.readyFlow, true)
+  assert.equal(result.producerRunId, 100)
   assert.equal(result.readyHost, true)
   const queries = fixture.requests
     .filter((path) => path.includes('/workflows/native-agent-api-qualification.yml/runs'))
@@ -925,7 +949,7 @@ test('older descendant reruns remain discoverable after a newer same-source CI p
   fixture.runs.set(90, earlier)
   fixture.runs.get(400).created_at = '2025-12-31T00:00:00Z'
   const result = await fixture.check()
-  assert.equal(result.readyFlow, true)
+  assert.equal(result.producerRunId, 100)
   assert.equal(result.readyHost, true)
   const query = fixture.requests.find((path) => path.includes('created=%3E%3D'))
   assert.equal(
@@ -947,7 +971,7 @@ test('a queued manual native run can acquire current evidence after its creation
     artifact.workflow_run.head_sha = source
   }
   const result = await fixture.check()
-  assert.equal(result.readyFlow, true)
+  assert.equal(result.producerRunId, 100)
   assert.equal(result.readyHost, true)
   assert.equal(result.hostSnapshot.runs.at(-1).runId, 400)
 })
@@ -963,12 +987,12 @@ test('native discovery retains the pagination bound for a crowded current creati
     fixture.runs.set(id, recent)
   }
   const result = await fixture.check()
-  assert.equal(result.readyFlow, true)
+  assert.equal(result.producerRunId, 100)
   assert.equal(result.readyHost, false)
   assert.match(result.reasons.join(' '), /pagination limit exceeded/)
 })
 
-test('missing or invalid CI creation time refuses host discovery without blocking FLOW', async () => {
+test('missing or invalid CI creation time refuses host discovery', async () => {
   for (const value of [
     undefined,
     null,
@@ -981,7 +1005,7 @@ test('missing or invalid CI creation time refuses host discovery without blockin
     const fixture = readinessFixture()
     fixture.runs.get(100).created_at = value
     const result = await fixture.check()
-    assert.equal(result.readyFlow, true)
+    assert.equal(result.producerRunId, 100)
     assert.equal(result.readyHost, false)
     assert.match(result.reasons.join(' '), /valid CI creation time/)
     assert.ok(
@@ -1020,12 +1044,11 @@ test('wrong source, producer run/attempt, fork origin or expired canonical artif
     const fixture = readinessFixture()
     mutate(fixture)
     const result = await fixture.check()
-    assert.equal(result.readyFlow, false)
     assert.equal(result.readyHost, false)
   }
 })
 
-test('failed, cancelled, skipped, missing or stale host evidence blocks Jig while FLOW remains ready', async () => {
+test('failed, cancelled, skipped, missing or stale host evidence blocks publication', async () => {
   const armShard = macJobName(26, 0)
   assert.ok(armShard)
   const mutations = [
@@ -1076,7 +1099,7 @@ test('failed, cancelled, skipped, missing or stale host evidence blocks Jig whil
     const fixture = readinessFixture()
     mutate(fixture)
     const result = await fixture.check()
-    assert.equal(result.readyFlow, true)
+    assert.equal(result.producerRunId, 100)
     assert.equal(result.readyHost, false)
     assert.ok(result.reasons.length)
   }
@@ -1106,7 +1129,6 @@ test('readiness refuses a producer rerun that starts while its evidence is being
     return value
   }
   const result = await fixture.check()
-  assert.equal(result.readyFlow, false)
   assert.equal(result.readyHost, false)
   assert.match(result.reasons.join(' '), /attempt changed/)
 })
@@ -1129,7 +1151,7 @@ test('early inputs identify a newer failed native run and cannot qualify it usin
     source,
   )
   const result = await fixture.check()
-  assert.equal(result.readyFlow, true)
+  assert.equal(result.producerRunId, 100)
   assert.equal(result.readyHost, false)
   assert.match(result.reasons.join(' '), /pending or failed/)
   newer.conclusion = 'success'
@@ -1142,7 +1164,7 @@ test('native inputs stage cannot be relabeled as final passing qualification', a
   const fixture = readinessFixture()
   fixture.receipts.get(4000).stage = 'inputs'
   const result = await fixture.check()
-  assert.equal(result.readyFlow, true)
+  assert.equal(result.producerRunId, 100)
   assert.equal(result.readyHost, false)
   assert.match(result.reasons.join(' '), /profile mismatch/)
 })
@@ -1162,7 +1184,7 @@ test('a newer manual native run blocks old qualification before protected enviro
       source,
     )
     const result = await fixture.check()
-    assert.equal(result.readyFlow, true)
+    assert.equal(result.producerRunId, 100)
     assert.equal(result.readyHost, false)
     assert.equal(result.hostSnapshot, null)
     assert.match(result.reasons.join(' '), /pending or failed/)
@@ -1232,7 +1254,6 @@ test('manual acquisition accepts main producers while release readiness still re
   const fixture = readinessFixture()
   fixture.runs.get(100).event = 'schedule'
   const result = await fixture.check()
-  assert.equal(result.readyFlow, false)
   assert.equal(result.readyHost, false)
 })
 

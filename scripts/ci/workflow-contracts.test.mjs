@@ -34,7 +34,7 @@ async function macScopePlan(workflow, event) {
   const directory = await mkdtemp(join(tmpdir(), 'jig-mac-scope-plan-'))
   try {
     const output = join(directory, 'outputs')
-    const child = spawnSync('/bin/bash', ['-e', '-o', 'pipefail', '-c', step.run], {
+    const child = spawnSync('bash', ['--norc', '-e', '-o', 'pipefail', '-c', step.run], {
       cwd: join(import.meta.dirname, '../..'),
       env: {
         ...process.env,
@@ -69,7 +69,7 @@ async function runWriterStep(step, env) {
   const summary = join(directory, 'summary.md')
   try {
     const result = spawnSync(
-      '/bin/bash',
+      'bash',
       ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', step.run],
       {
         cwd: directory,
@@ -95,6 +95,22 @@ async function runWriterStep(step, env) {
   }
 }
 
+test('Just setup uses the pinned direct download only where needed', async () => {
+  const script = await readFile(new URL('./install-just.sh', import.meta.url), 'utf8')
+  const { justVersion } = JSON.parse(
+    await readFile(new URL('./qualified-bun.json', import.meta.url)),
+  )
+  assert.equal('just ' + /^version=(.*)$/m.exec(script)[1], justVersion)
+  assert.equal(script.match(/^ {4}digest=[0-9a-f]{64}$/gm).length, 2)
+  for (const file of (await readdir(workflows)).filter((name) => name.endsWith('.yml'))) {
+    const source = await readFile(new URL(file, workflows), 'utf8')
+    assert.doesNotMatch(source, /extractions\/setup-just/)
+    if (file === 'release-version.yml') assert.doesNotMatch(source, /install-just/)
+    if (file === 'native-agent-preflight.yml')
+      assert.match(source, /sh trusted\/scripts\/ci\/install-just.sh/)
+  }
+})
+
 test('release readiness requires the current CI job names and matrix', async () => {
   const workflow = parse(await readFile(new URL('ci.yml', workflows), 'utf8'))
   const names = []
@@ -117,6 +133,7 @@ test('release readiness requires the current CI job names and matrix', async () 
 test('installed Python jobs exactly cover the declared evidence profiles', async () => {
   const workflow = parse(await readFile(new URL('ci.yml', workflows), 'utf8'))
   const builder = workflow.jobs['python-build']
+  assert.doesNotMatch(JSON.stringify(builder), /install-just/)
   const installed = workflow.jobs['python-installed']
   assert.equal(installed.strategy.matrix, '${{ fromJSON(needs.python-build.outputs.installed-matrix) }}')
   assert.equal(builder.outputs['installed-matrix'], '${{ steps.installed-profiles.outputs.matrix }}')
@@ -182,12 +199,16 @@ test('Mac workflow runs only generated useful ARM shards with full native baseli
       pr ? [26] : [15, 26],
     )
     assert.deepEqual(
-      rows.filter(({ pythonInstalled }) => pythonInstalled).map(({ shard, major }) => [shard, major]),
-      pr ? [[MAC_PYTHON_SHARD, MAC_PYTHON_MAJOR]] : [],
+      rows
+        .filter(({ pythonInstalled }) => pythonInstalled)
+        .map(({ shard, major }) => [shard, major]),
+      pr || event === 'push' ? [[MAC_PYTHON_SHARD, MAC_PYTHON_MAJOR]] : [],
     )
   }
-  const python = native.steps.find(({ name }) => name === 'Test installed Python reporting on macOS 15')
-  assert.match(python.if, /matrix\.pythonInstalled/)
+  const python = native.steps.find(
+    ({ name }) => name === 'Test installed Python reporting on macOS 15',
+  )
+  assert.equal(python.if, 'matrix.pythonInstalled')
   assert.match(python.run, /test-installed-python-reporting\.sh/)
   assert.ok(native.steps.every((step) => step['continue-on-error'] === undefined))
   const files = await readdir(workflows)
@@ -535,7 +556,9 @@ test('release dependency execution is confined to the read-only generation runne
   assert.doesNotMatch(JSON.stringify(generate), /secrets\.|create-github-app-token|app-token/)
   assert.ok(generate.steps.some((step) => step.run === 'bun install --ignore-scripts'))
   assert.ok(generate.steps.some((step) => step.run?.includes('scripts/release/cli.mjs plan')))
-  assert.ok(generate.steps.some((step) => step.run?.includes('just release-version')))
+  assert.ok(
+    generate.steps.some((step) => step.run?.includes('node scripts/release/cli.mjs version')),
+  )
 
   const allowedWriterActions = new Set([
     'actions/checkout',
@@ -570,9 +593,9 @@ test('release writer consumes exact prepared data and validates it before mintin
   assert.equal(generate.outputs['artifact-id'], `\${{ steps.${upload.id}.outputs.artifact-id }}`)
   const preparation = generate.steps.find((step) => step.run?.includes('prepared.mjs create'))
   assert.ok(preparation)
-  assert.ok(preparation.run.indexOf('just release-version') >= 0)
+  assert.ok(preparation.run.indexOf('node scripts/release/cli.mjs version') >= 0)
   assert.ok(
-    preparation.run.indexOf('just release-version') <
+    preparation.run.indexOf('node scripts/release/cli.mjs version') <
       preparation.run.indexOf('prepared.mjs create'),
   )
 
@@ -761,9 +784,14 @@ test('release App access is repository-scoped and automatic merge preserves norm
   )
 })
 
-test('npm readiness ignores PRs and skipped descendants while retaining failed main qualification', async () => {
+test('automatic npm readiness runs only after successful main prerequisites', async () => {
   const workflow = parse(await readFile(new URL('npm-publish.yml', workflows), 'utf8'))
   assert.deepEqual(workflow.on.workflow_run.branches, ['main'])
+  assert.deepEqual(workflow.on.workflow_run.workflows, [
+    'CI',
+    'macOS hosted candidates',
+    'Native Agent API qualification',
+  ])
   const qualifies = (github, inputs = { mode: 'release' }) =>
     Function('github', 'inputs', `return (${workflow.jobs.authorize.if})`)(github, inputs)
   const event = (changes = {}) => ({
@@ -785,14 +813,14 @@ test('npm readiness ignores PRs and skipped descendants while retaining failed m
   assert.equal(qualifies(event({ event: 'pull_request' })), false)
   assert.equal(qualifies(event({ head_branch: 'feature' })), false)
   assert.equal(qualifies(event({ head_repository: { full_name: 'fork/jig' } })), false)
-  assert.equal(qualifies(event({ conclusion: 'failure' })), true)
+  assert.equal(qualifies(event({ conclusion: 'failure' })), false)
   for (const nativeEvent of ['workflow_run', 'workflow_dispatch']) {
     const native = {
       event: nativeEvent,
       path: '.github/workflows/native-agent-api-qualification.yml',
     }
     assert.equal(qualifies(event({ ...native, conclusion: 'skipped' })), false)
-    assert.equal(qualifies(event({ ...native, conclusion: 'failure' })), true)
+    assert.equal(qualifies(event({ ...native, conclusion: 'failure' })), false)
     assert.equal(qualifies(event({ ...native, conclusion: 'success' })), true)
   }
   assert.equal(qualifies({ event_name: 'workflow_dispatch', ref: 'refs/heads/main' }), true)
@@ -896,8 +924,9 @@ test('native live jobs require release scope while manual main diagnostics remai
   const selection = native.slice(native.indexOf('test_arguments=()'), native.indexOf('set +e'))
   for (const client of ['codex', 'claude']) {
     const result = spawnSync(
-      '/bin/bash',
+      'bash',
       [
+        '--norc',
         '-e',
         '-o',
         'pipefail',
@@ -906,6 +935,7 @@ test('native live jobs require release scope while manual main diagnostics remai
       ],
       {
         env: {
+          PATH: process.env.PATH,
           JIG_NATIVE_API_CLIENT: client,
           JIG_NATIVE_API_MODEL: 'selected-model',
           NATIVE_AGENT_PATH: '/native',
@@ -978,7 +1008,7 @@ fi
       const summary = join(directory, 'summary')
       const isCodex = selected.client === 'codex'
       const isClaude = selected.client === 'claude'
-      const result = spawnSync('/bin/bash', ['-e', '-o', 'pipefail', '-c', code], {
+      const result = spawnSync('bash', ['--norc', '-e', '-o', 'pipefail', '-c', code], {
         cwd: directory,
         env: {
           PATH: process.env.PATH,

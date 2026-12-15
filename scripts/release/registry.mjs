@@ -207,6 +207,7 @@ export function npmEnvironment(root, userconfig) {
   // Credentials from the operator and GitHub never reach local registry tests.
   return {
     PATH: process.env.PATH,
+    HOME: root,
     TMPDIR: process.env.TMPDIR,
     npm_config_userconfig: userconfig,
     npm_config_globalconfig: join(root, 'empty-npmrc'),

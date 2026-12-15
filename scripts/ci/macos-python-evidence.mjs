@@ -44,8 +44,9 @@ export async function readMacPythonInputs({
 }) {
   const source = env.GITHUB_SHA
   const context = await githubContext({ env, sourceRevision: source })
-  if (context.event !== 'pull_request' || context.workflowPath !== WORKFLOW)
-    throw new Error('Native Python inputs require their PR Mac workflow')
+  const mainPush = context.event === 'push' && context.headBranch === 'main'
+  if ((!mainPush && context.event !== 'pull_request') || context.workflowPath !== WORKFLOW)
+    throw new Error('Native Python inputs require the PR or main push Mac workflow')
   const envelope = candidateBinding(
     candidate ?? (await verifyCandidateBundle(candidateDirectory, { sourceRevision: source })),
     await readMetadata(join(candidateDirectory, 'ARTIFACT.json')),
@@ -78,11 +79,13 @@ export async function readMacPythonInputs({
       canonical.producerAttempt !== envelope.producerRunAttempt
     )
       throw new Error('Native Python artifacts came from a different canonical build')
-    return {
-      runId: run.id,
-      inputs: kinds.map((kind) => inputArtifact(snapshot, kind)),
-      artifacts,
-    }
+    const inputs = kinds.map((kind) => inputArtifact(snapshot, kind))
+    if (
+      mainPush &&
+      [canonical, ...inputs].some((input) => input.producerAttempt !== run.run_attempt)
+    )
+      throw new Error('Release Python inputs require the current CI attempt')
+    return { runId: run.id, inputs, artifacts }
   }
 }
 

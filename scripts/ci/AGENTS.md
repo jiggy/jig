@@ -199,7 +199,9 @@ preparation never becomes a consumer requirement.
   cannot fit, the inventory is incomplete, or another collection error occurs.
 - `qualified-bun.json` owns qualified Bun metadata. It defines the runtime
   version, revision, platform, architecture, and exact Just version for builds
-  and checks.
+  and checks. `install-just.sh` downloads the Linux x64 or Apple Silicon archive
+  directly. It verifies the pinned SHA-256 and version before adding Just to
+  the runner path.
 - `bump-qualified-bun.ts` automates workspace-wide qualified Bun upgrades,
   reconciling metadata, package dependencies, workflows, documentation,
   fixtures, and changesets from an exact version and tag revision.
@@ -225,10 +227,11 @@ preparation never becomes a consumer requirement.
 
   FLOW SDK archives are published dependencies frozen as qualification inputs.
   Workspace installation selects only Jig-owned packages, never external FLOW packages.
-  Installed qualifications build no source packages.
+  One npm job shares setup and one bundle download. Each profile uses a fresh
+  consumer, frozen exports and installed tooling. Merge retries must prove all
+  four distinct profiles from that same job and artifact.
 
-They consume frozen package exports with tracked test helpers and installed
-  tooling. Jig's CI receipt lists only its six actual gates: three standalone
+  Jig's CI receipt lists only its six actual gates: three standalone
   display consumers, ordinary Jig package smoke and local/global npm help. CI
   keeps native Run flags clear and provisions no containment host. Operational
   and hostile baseline scripts belong exclusively to the complete
@@ -276,19 +279,21 @@ They consume frozen package exports with tracked test helpers and installed
   original archive metadata against all current-attempt worker receipts.
 
 - `python-ci-profiles.mjs` assigns the complete installed Python profile
-  inventory. Full PRs move the macOS 15 profile to the first native Mac shard.
-  CI independently reconstructs native scope and verifies its own profiles.
-  Scope-omitted PRs and strict runs run the full installed matrix in CI.
+  inventory. PRs and main pushes with native Mac coverage place the macOS 15
+  profile on shard zero of that major. CI reconstructs host scope and runs
+  the full installed matrix for omitted scope, schedules and manual runs.
 
   The designated Mac worker verifies the original CI run and downloads the
   frozen FLOW SDK wheel and Reporting wheel and sdist by immutable identity.
   Both workflows use the same installed consumer command and typing checks.
   `macos-python-evidence.mjs` verifies the actual selected worker, successful
   test step, interpreter, two complete reports and exact input bindings before
-  the Mac gate passes.
+  the Mac gate passes. Release proof binds both Python inputs to the current
+  canonical CI attempt and the actual macOS 15 job in the coverage receipt.
 
 - `release-readiness.mjs` rechecks all current-attempt CI, Linux, hosted Mac and
-  native obligations after completion events. Qualification receipts bind the
+  native obligations before authorizing one host publication snapshot.
+  Qualification receipts bind the
   original CI candidate. Native receipts additionally bind the exact full Linux
   receipt. Early native input receipts route pending/failing descendants but
   cannot qualify them.
@@ -654,8 +659,8 @@ They consume frozen package exports with tracked test helpers and installed
 - `node --test scripts/ci/*.test.mjs` includes disposable Git fixtures for suite
   discovery, exact PR merge state, independent input scope and failed or forged
   host-job results. Archive/API fixtures cover source/run/attempt/profile/digest
-  drift, forks, expiry, reruns, descendant SHA drift and failed host gates
-  beside independent FLOW readiness.
+  drift, forks, expiry, reruns, descendant SHA drift, missing macOS Python
+  proof and failed host gates.
 - Inspect every workflow's permissions, executable modes, profile inventory,
   attempt-specific artifact flow and final gate when changing these interfaces.
 - `node --test scripts/ci/native-responses-probe.test.mjs` uses actual local

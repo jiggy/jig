@@ -8,6 +8,7 @@ import { parse } from 'yaml'
 import { PACKAGES } from '../release/catalog.mjs'
 import { checkRelease, releasePlan, versionRelease } from '../release/cli.mjs'
 import { git, releaseState, sourceDigest } from '../release/state.mjs'
+import { ciPythonProfiles, MAC_PYTHON_PROFILE } from './python-ci-profiles.mjs'
 import { releaseBase } from './release-base.mjs'
 
 const repository = resolve(import.meta.dirname, '../..')
@@ -153,7 +154,7 @@ test('automatic native scope selects exact generated releases and preserves manu
   async function select(source, event = 'workflow_run') {
     await writeFile(output, '')
     await writeFile(summary, '')
-    execFileSync('/bin/bash', ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', step.run], {
+    execFileSync('bash', ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', step.run], {
       cwd: root,
       env: {
         ...process.env,
@@ -268,6 +269,19 @@ test('automatic Mac hosts select eligible releases while Linux and manual diagno
       stdio: 'pipe',
     })
     const report = JSON.parse(stdout)
+    if (scope === 'macos' && !statuses && !Object.keys(env).length) {
+      const profiles = await ciPythonProfiles({
+        repository: root,
+        env: {
+          GITHUB_EVENT_NAME: 'push',
+          GITHUB_REF: 'refs/heads/main',
+          GITHUB_REPOSITORY: repositoryName,
+          GITHUB_SHA: source,
+          GITHUB_EVENT_PATH: eventPath,
+        },
+      })
+      assert.equal(profiles.includes(MAC_PYTHON_PROFILE), !report.required)
+    }
     assert.equal(await readFile(output, 'utf8'), `required=${report.required}\n`)
     return report
   }
